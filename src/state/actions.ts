@@ -236,6 +236,8 @@ export function applyP5Result(layer: Layer, pixels: ImageData, ran: { seed: numb
   const after = ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
   const meta = (m: P5Info) => ({ seed: m.seed, renderedKey: m.renderedKey, lastRun: m.lastRun });
   const old = meta(p5);
+  // 毎回ランダムでも同じ絵を再現できるように、使ったシード値をレイヤーに残す
+  p5.seed = ran.seed;
   p5.renderedKey = ran.renderedKey;
   p5.lastRun = { ok: true, ms: ran.ms, at: Date.now() };
   const next = { ...meta(p5), seed: ran.seed };

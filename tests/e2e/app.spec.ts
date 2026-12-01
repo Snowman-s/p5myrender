@@ -250,10 +250,48 @@ test('p5 レイヤーのコードを変えると未実行の印が出て、再�
 });
 
 test('エディタはレイヤーごとのコードを表示する', async ({ page }) => {
-  await setCode(page, 'function setup() { background(1); }');
+  const editor = page.getByLabel('p5 のコード');
+  const rasterRow = page.locator('.layers li').last();
+  await setCode(page, 'function setup() { background(11); }');
   await runAndWait(page);
-  await page.locator('.layers li').last().click();
-  await expect(page.getByLabel('p5 のコード')).toContainText('background(1)');
+  await rasterRow.click();
+  await setCode(page, 'function setup() { background(22); }');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator('.layers li')).toHaveCount(3);
+  // 後から作ったレイヤーはラスターレイヤーの直上に入る
+  await page.locator('.layers li', { hasText: 'p5 1' }).click();
+  await expect(editor).toContainText('background(11)');
+  await page.locator('.layers li', { hasText: 'p5 2' }).click();
+  await expect(editor).toContainText('background(22)');
+  await setCode(page, 'function setup() { background(33); }');
+  await rasterRow.click();
+  await expect(editor).toContainText('background(22)');
+  await page.locator('.layers li', { hasText: 'p5 2' }).click();
+  await expect(editor).toContainText('background(33)');
+});
+
+test('実行ごとにランダムでも、使ったシード値が残る', async ({ page }) => {
+  await setCode(page, 'function setup() { noStroke(); fill(0); for (let i = 0; i < 50; i++) circle(random(width), random(height), 30); }');
+  await runAndWait(page);
+  const seedBox = page.getByRole('spinbutton', { name: 'シード値' });
+  const firstSeed = await seedBox.inputValue();
+  const check = page.getByLabel('実行ごとにランダム');
+  await check.check();
+  await page.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(page.getByRole('log')).toContainText('完了');
+  const used = /seed ([0-9]+)/.exec(await page.getByRole('log').innerText())![1];
+  await expect(seedBox).toHaveValue(used);
+  await expect(page.locator('.layers li.active .layer-meta')).not.toContainText('未実行');
+  const hash = await layerHash(page);
+
+  await check.uncheck();
+  await page.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(page.getByRole('log')).toContainText('完了');
+  expect(await layerHash(page)).toBe(hash);
+
+  // 取り消すと、画像と一緒にシード値も戻る
+  await page.evaluate(() => { const { store } = (window as any).__app; store.history.undo(); store.history.undo(); store.emit('doc', 'pixels'); });
+  await expect(seedBox).toHaveValue(firstSeed);
 });
 
 test('エラーは該当の行に印が付き、コンソールに出る', async ({ page }) => {
