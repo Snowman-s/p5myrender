@@ -16,7 +16,9 @@ export class CanvasView {
 
   private composed = makeCanvas(1, 1);
   /** 描画中に毎回合成し直さなくて済むように、対象より下の結果を取っておく */
-  private below: { canvas: HTMLCanvasElement; start: number } | null = null;
+  private below: { start: number } | null = null;
+  /** 大きい canvas を線ごとに確保し直さないように使い回す */
+  private belowCanvas = makeCanvas(1, 1);
   private needComposite = true;
   private scheduled = false;
   private fitted = false;
@@ -89,13 +91,15 @@ export class CanvasView {
       return;
     }
     if (!this.below) {
-      const canvas = makeCanvas(doc.width, doc.height);
+      if (this.belowCanvas.width !== doc.width || this.belowCanvas.height !== doc.height) {
+        this.belowCanvas = makeCanvas(doc.width, doc.height);
+      }
       const start = groupStart(doc.layers, index);
-      composite(context2d(canvas), doc.layers.slice(0, start), paper);
-      this.below = { canvas, start };
+      composite(context2d(this.belowCanvas), doc.layers.slice(0, start), paper);
+      this.below = { start };
     }
     ctx.clearRect(0, 0, doc.width, doc.height);
-    ctx.drawImage(this.below.canvas, 0, 0);
+    ctx.drawImage(this.belowCanvas, 0, 0);
     const preview = session.preview();
     drawLayers(ctx, doc.layers.slice(this.below.start), (l: Layer) => (l === session.layer ? preview : l.canvas));
   }

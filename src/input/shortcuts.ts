@@ -31,6 +31,8 @@ export function installShortcuts(commands: Commands) {
       // エディタ内の Ctrl+Enter はエディタ側で処理済み
       if (!e.defaultPrevented) {
         e.preventDefault();
+        // 入力中のシード値などを確定させてから実行する
+        (document.activeElement as HTMLElement | null)?.blur();
         void p5.runActive();
       }
       return;

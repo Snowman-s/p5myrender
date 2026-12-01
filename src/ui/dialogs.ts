@@ -86,7 +86,7 @@ export function helpDialog() {
   const dialog = openDialog(
     h('h2', {}, 'ヘルプ'),
     h('table', {}, ...HELP.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))),
-    h('p', { class: 'warning' }, 'while(true) のような止まらないコードを実行すると、画面ごと固まることがあります。プロジェクトの保存はまだ無いので、大事な絵は先に PNG で書き出してください。'),
+    h('p', { class: 'warning' }, 'while(true) のような止まらないコードは時間切れになります。環境によっては画面ごと固まることがあります。プロジェクトの保存はまだ無いので、大事な絵は先に PNG で書き出してください。'),
     h('div', { class: 'dialog-buttons' }, h('button', { type: 'button', class: 'primary', onclick: () => dialog.close() }, '閉じる')),
   );
 }

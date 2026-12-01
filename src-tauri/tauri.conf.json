@@ -16,6 +16,7 @@
         "width": 1440,
         "height": 900,
         "dragDropEnabled": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --enable-features=IsolateSandboxedIframes",
         "resizable": true,
         "fullscreen": false
       }

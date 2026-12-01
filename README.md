@@ -1,0 +1,47 @@
+# p5 ペイント
+
+ペイントツールに、生の p5.js コードを実行してレイヤーにする機能を組み込んだアプリです。仕様は [SPEC.md](SPEC.md)、今の実装範囲は [STATUS.md](STATUS.md) にあります。
+
+**試作段階です。プロジェクトの保存はまだありません。** 残したい絵は「ファイル」メニューから PNG で書き出してください。
+
+## 起動
+
+```
+npm install
+npm run tauri dev    # デスクトップ版
+npm run dev          # ブラウザ版(http://localhost:5173)
+```
+
+ブラウザ版は、開発サーバーを使っている間は 5173 番ポートが必要です。すでに使われている場合は起動に失敗します。
+
+## テスト
+
+```
+npm test             # 単体テスト
+npm run test:e2e     # 画面を操作するテスト(手元の Microsoft Edge を使う)
+```
+
+Windows でテストを実行するときは、カレントディレクトリのドライブ名を大文字(`C:\...`)にしてください。小文字だと単体テストが読み込みに失敗します。
+
+Tauri のウィンドウ内の確認は、次の手順で行います(PowerShell)。
+
+```
+npx tauri build --debug --no-bundle
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
+.\src-tauri\target\debug\p5paint.exe
+# 別の端末で
+node tests/tauri-smoke.mjs
+```
+
+## 止まらないコードについて
+
+`while(true)` のようなコードは 15 秒で時間切れになります。デスクトップ版では、sandbox の iframe を別プロセスにする設定(`src-tauri/tauri.conf.json` の `additionalBrowserArgs`)で本体が固まらないようにしています。この挙動は WebView2 の実装に依存するので、環境や版によっては固まる可能性があります。
+
+## ライセンス
+
+- [p5.js](https://github.com/processing/p5.js) 2.4.0 は LGPL-2.1 です。改変していない `p5.min.js` とライセンス文を `public/vendor/p5/2.4.0/` に同梱しています。ソースは上記のリポジトリ、または npm の `p5@2.4.0` から入手できます。
+- CodeMirror、ag-psd、fflate は MIT です(ag-psd と fflate は、この版ではまだ使っていません)。
+
+## p5.js への手当て
+
+p5.js は起動のたびに表示言語の翻訳ファイルを取得し、失敗すると cdn.jsdelivr.net に接続します。ランナーではこの取得だけに空の応答を返して、外部通信をなくしています。p5 のエラー説明は英語で出ます。p5 の版を上げるときは、E2E の「通信先の確認」で確かめてください。

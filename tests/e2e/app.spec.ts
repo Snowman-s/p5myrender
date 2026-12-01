@@ -392,3 +392,12 @@ test('画面全体の見た目を撮る', async ({ page }) => {
   await page.waitForTimeout(400);
   await page.screenshot({ path: 'test-results/screen.png' });
 });
+
+test('シード値を入力した直後の Ctrl+Enter は、その値で実行する', async ({ page }) => {
+  await setCode(page, 'function setup() { print(SEED); }');
+  await runAndWait(page);
+  await page.getByRole('spinbutton', { name: 'シード値' }).fill('777');
+  await page.keyboard.press('Control+Enter');
+  await expect(page.getByRole('log')).toContainText('seed 777');
+  await expect(page.getByRole('log').locator('.line.log')).toHaveText('777');
+});
