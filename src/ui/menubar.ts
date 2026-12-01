@@ -1,0 +1,85 @@
+import * as actions from '../state/actions';
+import { store } from '../state/store';
+import type { Commands } from './commands';
+import { helpDialog, newDocumentDialog } from './dialogs';
+import { h } from './dom';
+
+type Item = [label: string, shortcut: string, run: () => void] | null;
+
+export function createMenubar(commands: Commands): HTMLElement {
+  const { view } = commands;
+  const menus: [string, Item[]][] = [
+    ['ファイル', [
+      ['新規作成…', '', () => newDocumentDialog(commands)],
+      null,
+      ['PNG 書き出し(用紙を含める)', '', () => void commands.exportPng(true)],
+      ['PNG 書き出し(用紙を含めない)', '', () => void commands.exportPng(false)],
+    ]],
+    ['編集', [
+      ['取り消し', 'Ctrl+Z', actions.undo],
+      ['やり直し', 'Ctrl+Y', actions.redo],
+      null,
+      ['レイヤーの消去', 'Del', () => commands.clearLayer()],
+    ]],
+    ['レイヤー', [
+      ['新規ラスターレイヤー', 'Ctrl+Shift+N', actions.addRasterLayer],
+      ['新規 p5 レイヤー', '', () => actions.addP5Layer()],
+      ['複製', '', actions.duplicateLayer],
+      ['削除', '', () => commands.deleteLayer()],
+      ['下のレイヤーに結合', '', () => commands.mergeDown()],
+      ['p5 レイヤーをラスタライズ', '', () => commands.rasterize()],
+    ]],
+    ['表示', [
+      ['全体表示', 'Ctrl+0', () => view.fit()],
+      ['100% 表示', 'Ctrl+Alt+0', () => view.actualSize()],
+      ['拡大', 'Ctrl++', () => view.zoomBy(1.25)],
+      ['縮小', 'Ctrl+-', () => view.zoomBy(1 / 1.25)],
+      null,
+      ['左に 15° 回転', '', () => view.rotateTo(store.view.rotation - Math.PI / 12)],
+      ['右に 15° 回転', '', () => view.rotateTo(store.view.rotation + Math.PI / 12)],
+      ['回転をリセット', '', () => view.rotateTo(0)],
+      ['左右反転', '', () => view.flip()],
+    ]],
+    ['ヘルプ', [['操作の一覧', '', helpDialog]]],
+  ];
+
+  const nav = h('nav', { class: 'menubar' });
+  const closeAll = () => nav.querySelectorAll('details[open]').forEach((d) => d.removeAttribute('open'));
+  for (const [title, items] of menus) {
+    const list = h('div', { class: 'menu-list' }, ...items.map((item) => {
+      if (!item) return h('hr', {});
+      const [label, shortcut, run] = item;
+      return h('button', { type: 'button', onclick: () => { closeAll(); run(); } },
+        h('span', {}, label), h('kbd', {}, shortcut));
+    }));
+    const details = h('details', {}, h('summary', {}, title), list);
+    // 開いているメニューは 1 つだけにする
+    details.addEventListener('toggle', () => {
+      if (details.open) nav.querySelectorAll('details[open]').forEach((d) => d !== details && d.removeAttribute('open'));
+    });
+    nav.append(details);
+  }
+  window.addEventListener('pointerdown', (e) => { if (!nav.contains(e.target as Node)) closeAll(); }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
+  return nav;
+}
+
+export function createStatusBar(commands: Commands): HTMLElement {
+  const { view } = commands;
+  const info = h('span', { 'data-testid': 'status' });
+  const update = () => {
+    const v = store.view;
+    const deg = Math.round(((v.rotation * 180) / Math.PI) % 360);
+    info.textContent = `${store.doc.width} × ${store.doc.height} px  /  ${Math.round(v.zoom * 100)}%  /  ${deg}°${v.flip ? '  /  左右反転中' : ''}`;
+  };
+  store.on('view', update);
+  store.on('doc', update);
+  update();
+  const button = (label: string, run: () => void) => h('button', { type: 'button', onclick: run }, label);
+  return h('footer', { class: 'statusbar' }, info, h('span', { class: 'spacer' }),
+    button('全体', () => view.fit()),
+    button('100%', () => view.actualSize()),
+    button('回転リセット', () => view.rotateTo(0)),
+    button('左右反転', () => view.flip()),
+  );
+}

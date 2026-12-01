@@ -1,0 +1,95 @@
+/** キーボードショートカット(SPEC §9.2) */
+import { addRasterLayer, redo, undo } from '../state/actions';
+import { store } from '../state/store';
+import type { Commands } from '../ui/commands';
+import { setTool, stepBrushSize } from '../ui/tool-props';
+import { toast } from '../ui/toast';
+import { keys } from './modifiers';
+
+/** 文字を打ち込む場所にいる間は、ショートカットを効かせない */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.closest('.cm-editor')) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && !['range', 'checkbox', 'color', 'button'].includes(target.type);
+}
+
+export function installShortcuts(commands: Commands) {
+  const { view, pointer, p5 } = commands;
+
+  window.addEventListener('keydown', (e) => {
+    keys.shift = e.shiftKey;
+    if (document.querySelector('dialog[open]')) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+
+    if (ctrl && e.code === 'KeyS') {
+      e.preventDefault();
+      toast('プロジェクトの保存はまだ作っていません。PNG はファイルメニューから書き出せます');
+      return;
+    }
+    if (ctrl && e.key === 'Enter') {
+      // エディタ内の Ctrl+Enter はエディタ側で処理済み
+      if (!e.defaultPrevented) {
+        e.preventDefault();
+        void p5.runActive();
+      }
+      return;
+    }
+    if (isTyping(e.target)) return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      keys.space = true;
+      view.el.classList.add('panning');
+      return;
+    }
+
+    let handled = true;
+    if (ctrl) {
+      // 日本語配列では「+」が Shift+「;」になる
+      if (['+', '=', ';'].includes(e.key)) view.zoomBy(1.25);
+      else if (e.key === '-') view.zoomBy(1 / 1.25);
+      else if (e.code === 'Digit0' && e.altKey) view.actualSize();
+      else if (e.code === 'Digit0') view.fit();
+      else if (pointer.busy) handled = false;
+      else if (e.code === 'KeyZ') e.shiftKey ? redo() : undo();
+      else if (e.code === 'KeyY') redo();
+      else if (e.code === 'KeyN' && e.shiftKey) addRasterLayer();
+      else handled = false;
+    } else if (!e.altKey) {
+      // IME が有効でも効くように、文字キーは物理キーで判定する
+      if (e.code === 'KeyP') setTool('pen');
+      else if (e.code === 'KeyE') setTool('eraser');
+      else if (e.code === 'KeyH') setTool('hand');
+      else if (e.key === '[') stepBrushSize(-1);
+      else if (e.key === ']') stepBrushSize(1);
+      else if (e.key === 'Delete' && !pointer.busy) commands.clearLayer();
+      else handled = false;
+    } else {
+      handled = false;
+    }
+    if (handled) e.preventDefault();
+  });
+
+  const releaseSpace = () => {
+    keys.space = false;
+    view.el.classList.remove('panning');
+  };
+  window.addEventListener('keyup', (e) => {
+    keys.shift = e.shiftKey;
+    if (e.code === 'Space') {
+      // フォーカスのあるボタンが Space で押されないようにする
+      if (!isTyping(e.target)) e.preventDefault();
+      releaseSpace();
+    }
+  });
+  window.addEventListener('blur', () => {
+    releaseSpace();
+    keys.shift = false;
+  });
+  // ブラウザ全体の拡大縮小を止める
+  window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  window.addEventListener('beforeunload', (e) => {
+    if (store.dirty) e.preventDefault();
+  });
+}

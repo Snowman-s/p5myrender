@@ -1,0 +1,60 @@
+/** アプリ全体の状態と、変更の通知 */
+import type { PaintSettings } from '../engine/paint-session';
+import { initialView, type View } from '../engine/view';
+import { createDoc, type Doc } from './document';
+import { History } from './history';
+
+export type ToolId = 'pen' | 'eraser' | 'hand';
+
+/**
+ * doc: レイヤー構成や設定 / pixels: 画素 / tool: ツールと色 / view: 表示 / history: 取り消し
+ */
+export type Topic = 'doc' | 'pixels' | 'tool' | 'view' | 'history';
+
+export const DEFAULT_SKETCH = `function setup() {
+  // createCanvas を呼ばなければ、ドキュメントと同じ大きさになります
+  noStroke();
+  fill(237, 34, 93);
+  circle(width / 2, height / 2, min(width, height) * 0.4);
+}
+`;
+
+class Store {
+  doc: Doc = createDoc(1920, 1080);
+  readonly history = new History();
+  view: View = initialView();
+  tool: ToolId = 'pen';
+  color = '#000000';
+  /** 設定はツールごとに別々に持つ */
+  settings: Record<'pen' | 'eraser', PaintSettings> = {
+    pen: { size: 8, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.2 },
+    eraser: { size: 40, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.5 },
+  };
+  /** ラスターレイヤーを選んでいるときにエディタに出すコード */
+  draftCode = DEFAULT_SKETCH;
+  /** 保存の手段がまだ無いので、閉じる前の警告に使う */
+  dirty = false;
+
+  private listeners = new Map<Topic, Set<() => void>>();
+
+  constructor() {
+    this.history.onChange = () => this.emit('history');
+  }
+
+  on(topic: Topic, fn: () => void) {
+    let set = this.listeners.get(topic);
+    if (!set) this.listeners.set(topic, (set = new Set()));
+    set.add(fn);
+  }
+
+  emit(...topics: Topic[]) {
+    for (const t of topics) this.listeners.get(t)?.forEach((fn) => fn());
+  }
+
+  get activeLayer() {
+    return this.doc.layers.find((l) => l.id === this.doc.activeLayerId) ?? this.doc.layers[this.doc.layers.length - 1];
+  }
+}
+
+export const store = new Store();
+export type { Store };

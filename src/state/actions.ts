@@ -1,0 +1,250 @@
+/** 取り消せる操作。画面の部品とショートカットはここを通して状態を変える */
+import { drawLayers, CANVAS_BLEND } from '../engine/compositor';
+import { pixelEntry } from '../engine/pixel-entry';
+import { createDoc, createLayer, nextName, type Doc } from './document';
+import type { HistoryEntry } from './history';
+import { context2d, type Layer, type P5Info } from './layer';
+import { store } from './store';
+
+export function record(entry: HistoryEntry) {
+  store.dirty = true;
+  store.history.push(entry);
+}
+
+function changed() {
+  store.emit('doc', 'pixels');
+}
+
+export function undo() {
+  if (store.history.undo()) {
+    store.dirty = true;
+    changed();
+  }
+}
+
+export function redo() {
+  if (store.history.redo()) {
+    store.dirty = true;
+    changed();
+  }
+}
+
+export function newDocument(width: number, height: number, paperColor: string) {
+  store.doc = createDoc(width, height, paperColor);
+  store.history.clear();
+  store.dirty = false;
+  changed();
+}
+
+export function selectLayer(id: string) {
+  if (store.doc.activeLayerId === id) return;
+  store.doc.activeLayerId = id;
+  store.emit('doc');
+}
+
+/** レイヤーの追加・削除・並べ替えを、並びの入れ替えとして記録する */
+function structural(label: string, mutate: (doc: Doc) => void) {
+  const doc = store.doc;
+  const before = { layers: [...doc.layers], active: doc.activeLayerId };
+  mutate(doc);
+  const after = { layers: [...doc.layers], active: doc.activeLayerId };
+  // 片方にしかないレイヤーの画像は、履歴だけが保持することになる
+  const held = [
+    ...before.layers.filter((l) => !after.layers.includes(l)),
+    ...after.layers.filter((l) => !before.layers.includes(l)),
+  ].length;
+  const restore = (s: typeof before) => {
+    doc.layers = [...s.layers];
+    doc.activeLayerId = s.active;
+  };
+  record({
+    label,
+    bytes: held * doc.width * doc.height * 4,
+    undo: () => restore(before),
+    redo: () => restore(after),
+  });
+  changed();
+}
+
+function insertAboveActive(doc: Doc, layer: Layer) {
+  const at = doc.layers.findIndex((l) => l.id === doc.activeLayerId);
+  doc.layers.splice(at + 1, 0, layer);
+  doc.activeLayerId = layer.id;
+}
+
+export function addRasterLayer() {
+  structural('レイヤー追加', (doc) => insertAboveActive(doc, createLayer(doc, nextName(doc, 'レイヤー'))));
+}
+
+export function newP5Info(code: string): P5Info {
+  return {
+    code,
+    seed: randomSeedValue(),
+    randomizeSeed: false,
+    version: store.doc.p5DefaultVersion,
+    renderedKey: null,
+  };
+}
+
+export const randomSeedValue = () => Math.floor(Math.random() * 100000);
+
+export function addP5Layer(code = store.draftCode): Layer {
+  const layer = createLayer(store.doc, nextName(store.doc, 'p5'), newP5Info(code));
+  structural('p5 レイヤー追加', (doc) => insertAboveActive(doc, layer));
+  return layer;
+}
+
+export function duplicateLayer() {
+  const src = store.activeLayer;
+  structural('レイヤー複製', (doc) => {
+    const copy = createLayer(doc, `${src.name} のコピー`, src.p5 && { ...src.p5 });
+    context2d(copy.canvas).drawImage(src.canvas, 0, 0);
+    Object.assign(copy, {
+      visible: src.visible, opacity: src.opacity, blend: src.blend,
+      clip: src.clip, lockAlpha: src.lockAlpha,
+    });
+    insertAboveActive(doc, copy);
+  });
+}
+
+export function deleteLayer() {
+  if (store.doc.layers.length <= 1) return false;
+  const id = store.activeLayer.id;
+  structural('レイヤー削除', (doc) => {
+    const at = doc.layers.findIndex((l) => l.id === id);
+    doc.layers.splice(at, 1);
+    doc.activeLayerId = doc.layers[Math.max(0, at - 1)].id;
+  });
+  return true;
+}
+
+export function moveLayer(id: string, toIndex: number) {
+  const from = store.doc.layers.findIndex((l) => l.id === id);
+  const to = Math.max(0, Math.min(store.doc.layers.length - 1, toIndex));
+  if (from < 0 || from === to) return;
+  structural('レイヤー並べ替え', (doc) => {
+    const [l] = doc.layers.splice(from, 1);
+    doc.layers.splice(to, 0, l);
+  });
+}
+
+/** 下のレイヤーに結合する。できないときは理由を返す */
+export function mergeDown(): string | null {
+  const upper = store.activeLayer;
+  const at = store.doc.layers.indexOf(upper);
+  const lower = store.doc.layers[at - 1];
+  if (!lower) return '下にレイヤーがありません';
+  if (!upper.visible || !lower.visible) return '非表示のレイヤーは結合できません';
+  if (lower.clip && !upper.clip) return 'クリッピングされたレイヤーに、クリッピングしていないレイヤーは結合できません';
+  structural('下のレイヤーに結合', (doc) => {
+    const merged = createLayer(doc, lower.name);
+    const ctx = context2d(merged.canvas);
+    if (upper.clip && !lower.clip) {
+      drawLayers(ctx, [{ ...lower, blend: 'normal' }, upper]);
+    } else {
+      ctx.globalAlpha = lower.opacity;
+      ctx.drawImage(lower.canvas, 0, 0);
+      ctx.globalAlpha = upper.opacity;
+      ctx.globalCompositeOperation = CANVAS_BLEND[upper.blend];
+      ctx.drawImage(upper.canvas, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    Object.assign(merged, { blend: lower.blend, clip: lower.clip, lockAlpha: lower.lockAlpha });
+    doc.layers.splice(at - 1, 2, merged);
+    doc.activeLayerId = merged.id;
+  });
+  return null;
+}
+
+type LayerKey = 'name' | 'visible' | 'opacity' | 'clip';
+
+const SETTING_LABEL: Record<LayerKey, string> = {
+  name: '名前の変更', visible: '表示の切り替え', opacity: '不透明度の変更', clip: 'クリッピング',
+};
+
+/**
+ * レイヤーの設定を変える。スライダーのように途中経過がある場合は、
+ * 先に previewLayerSetting で反映し、操作開始時の値を from に渡して確定する。
+ */
+export function setLayerSetting<K extends LayerKey>(layer: Layer, key: K, value: Layer[K], from: Layer[K] = layer[key]) {
+  layer[key] = value;
+  if (from !== value) {
+    record({
+      label: SETTING_LABEL[key],
+      bytes: 0,
+      undo: () => { layer[key] = from; },
+      redo: () => { layer[key] = value; },
+    });
+  }
+  changed();
+}
+
+export function previewLayerSetting<K extends LayerKey>(layer: Layer, key: K, value: Layer[K]) {
+  layer[key] = value;
+  store.emit('pixels');
+}
+
+export function setPaper(patch: Partial<Doc['paper']>, from: Doc['paper'] = { ...store.doc.paper }) {
+  const doc = store.doc;
+  const to = { ...doc.paper, ...patch };
+  doc.paper = to;
+  if (from.color !== to.color || from.visible !== to.visible) {
+    record({
+      label: '用紙の変更',
+      bytes: 0,
+      undo: () => { doc.paper = from; },
+      redo: () => { doc.paper = to; },
+    });
+  }
+  changed();
+}
+
+export function clearLayer(): boolean {
+  const layer = store.activeLayer;
+  if (layer.kind !== 'raster') return false;
+  const ctx = context2d(layer.canvas);
+  const { width, height } = layer.canvas;
+  const before = ctx.getImageData(0, 0, width, height);
+  if (!before.data.some((v) => v !== 0)) return true;
+  ctx.clearRect(0, 0, width, height);
+  record(pixelEntry('レイヤーの消去', layer, 0, 0, before, new ImageData(width, height)));
+  changed();
+  return true;
+}
+
+export function rasterizeLayer(layer: Layer) {
+  const p5 = layer.p5;
+  if (!p5) return;
+  const toRaster = () => { layer.kind = 'raster'; layer.p5 = undefined; };
+  toRaster();
+  record({
+    label: 'ラスタライズ',
+    bytes: 0,
+    undo: () => { layer.kind = 'p5'; layer.p5 = p5; },
+    redo: toRaster,
+  });
+  changed();
+}
+
+/** p5 の実行結果をレイヤーに書き込む。画素と、再現に必要なシード値をまとめて取り消せるようにする */
+export function applyP5Result(layer: Layer, pixels: ImageData, ran: { seed: number; renderedKey: string; ms: number }) {
+  const p5 = layer.p5!;
+  const ctx = context2d(layer.canvas);
+  const before = ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
+  ctx.putImageData(pixels, 0, 0);
+  const after = ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
+  const meta = (m: P5Info) => ({ seed: m.seed, renderedKey: m.renderedKey, lastRun: m.lastRun });
+  const old = meta(p5);
+  p5.renderedKey = ran.renderedKey;
+  p5.lastRun = { ok: true, ms: ran.ms, at: Date.now() };
+  const next = { ...meta(p5), seed: ran.seed };
+  const pixel = pixelEntry('p5 実行', layer, 0, 0, before, after);
+  record({
+    label: pixel.label,
+    bytes: pixel.bytes,
+    undo: () => { pixel.undo(); Object.assign(p5, old); },
+    redo: () => { pixel.redo(); Object.assign(p5, next); },
+  });
+  changed();
+}

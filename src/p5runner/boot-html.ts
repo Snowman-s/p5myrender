@@ -5,6 +5,12 @@ const BOOT_SCRIPT = `
 (() => {
   // 画面の拡大率で結果が再標本化されないように、常に等倍として扱わせる
   Object.defineProperty(window, 'devicePixelRatio', { get: () => 1, configurable: true });
+  // p5 は起動のたびに翻訳を取りに行き、失敗すると CDN に接続するので、空の翻訳を返して通信を止める
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init) =>
+    input === './' + navigator.language + '.json'
+      ? Promise.resolve(new Response('{}'))
+      : nativeFetch(input, init);
   let RUN = null;
   let failed = false;
   let loadingSketch = false;

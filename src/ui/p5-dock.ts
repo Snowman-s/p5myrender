@@ -1,0 +1,209 @@
+/** 画面下部の p5 パネル: エディタ、実行、シード値、コンソール */
+import { indentWithTab } from '@codemirror/commands';
+import { javascript } from '@codemirror/lang-javascript';
+import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import { EditorState, Prec } from '@codemirror/state';
+import { oneDark } from '@codemirror/theme-one-dark';
+import { keymap } from '@codemirror/view';
+import { basicSetup, EditorView } from 'codemirror';
+import dotsBare from '../p5runner/samples/dots-bare.js?raw';
+import flowField from '../p5runner/samples/flow-field.js?raw';
+import focusLines from '../p5runner/samples/focus-lines.js?raw';
+import halftone from '../p5runner/samples/halftone.js?raw';
+import polkaDots from '../p5runner/samples/polka-dots.js?raw';
+import screenTone from '../p5runner/samples/screen-tone.js?raw';
+import { randomSeedValue } from '../state/actions';
+import { isStale, type Layer } from '../state/layer';
+import { store } from '../state/store';
+import type { RunError } from '../p5runner/runner';
+import { P5_VERSION } from '../p5runner/runner';
+import type { Commands } from './commands';
+import { h, icon, iconButton } from './dom';
+
+const SAMPLES: [string, string][] = [
+  ['水玉', polkaDots],
+  ['フローフィールド', flowField],
+  ['スクリーントーン', screenTone],
+  ['集中線', focusLines],
+  ['ハーフトーン(下のレイヤーを使う)', halftone],
+  ['setup を書かない形式', dotsBare],
+];
+
+const DRAFT = 'draft';
+
+export function createP5Dock(commands: Commands): HTMLElement {
+  const { p5 } = commands;
+  /** エディタの取り消し履歴がレイヤーごとに残るように、状態を分けて持つ */
+  const states = new Map<string, EditorState>();
+  const errors = new Map<string, { error: RunError; code: string }>();
+  let shownKey = DRAFT;
+  let staleShown = false;
+
+  const currentLayer = (): Layer | null => (store.activeLayer.p5 ? store.activeLayer : null);
+
+  function createState(code: string): EditorState {
+    return EditorState.create({
+      doc: code,
+      extensions: [
+        Prec.highest(keymap.of([{ key: 'Mod-Enter', run: () => { void p5.runActive(); return true; } }])),
+        basicSetup,
+        javascript(),
+        oneDark,
+        lintGutter(),
+        keymap.of([indentWithTab]),
+        Prec.lowest(keymap.of([{ key: 'Escape', run: (v) => { v.contentDOM.blur(); return true; } }])),
+        EditorView.contentAttributes.of({ 'aria-label': 'p5 のコード' }),
+        EditorView.updateListener.of((u) => {
+          if (!u.docChanged) return;
+          const text = u.state.doc.toString();
+          const layer = currentLayer();
+          if (layer && layer.id === shownKey) {
+            layer.p5!.code = text;
+            store.dirty = true;
+            // 打つたびにレイヤー一覧を作り直さないように、印が変わるときだけ知らせる
+            if (isStale(layer) !== staleShown) {
+              staleShown = isStale(layer);
+              store.emit('doc');
+            }
+          } else {
+            store.draftCode = text;
+          }
+        }),
+      ],
+    });
+  }
+
+  const editorHost = h('div', { class: 'editor' });
+  const editor = new EditorView({ state: createState(store.draftCode), parent: editorHost });
+  const output = h('div', { class: 'console', role: 'log', 'aria-label': 'コンソール' });
+
+  function showMarks() {
+    const found = errors.get(shownKey);
+    const text = editor.state.doc;
+    const diagnostics: Diagnostic[] = [];
+    if (found && found.code === text.toString() && found.error.line) {
+      const line = text.line(Math.min(text.lines, found.error.line));
+      diagnostics.push({ from: line.from, to: line.to, severity: 'error', message: found.error.message });
+    }
+    editor.dispatch(setDiagnostics(editor.state, diagnostics));
+  }
+
+  function syncEditor() {
+    const layer = currentLayer();
+    const key = layer?.id ?? DRAFT;
+    const code = layer?.p5!.code ?? store.draftCode;
+    const switched = key !== shownKey;
+    if (switched) {
+      states.set(shownKey, editor.state);
+      shownKey = key;
+    }
+    const cached = switched ? states.get(key) : editor.state;
+    if (switched || editor.state.doc.toString() !== code) {
+      editor.setState(cached && cached.doc.toString() === code ? cached : createState(code));
+      showMarks();
+    }
+    staleShown = layer ? isStale(layer) : false;
+  }
+
+  const runButton = h('button', { type: 'button', class: 'primary run', title: '実行 (Ctrl+Enter)', onclick: () => void p5.runActive() },
+    icon('play'), '実行');
+  const stopButton = iconButton('stop', '実行を中止', () => p5.abort(store.activeLayer.id));
+  const seed = h('input', {
+    type: 'number', class: 'seed', step: 1, 'aria-label': 'シード値',
+    onchange: () => {
+      const layer = currentLayer();
+      if (!layer) return;
+      layer.p5!.seed = Math.trunc(Number(seed.value) || 0);
+      store.dirty = true;
+      store.emit('doc');
+    },
+  });
+  const dice = iconButton('dice', 'シード値を振り直して実行', () => {
+    const layer = currentLayer();
+    if (!layer) return;
+    layer.p5!.seed = randomSeedValue();
+    store.emit('doc');
+    // 「毎回ランダム」が有効なら実行時に改めて振られる
+    void p5.run(layer);
+  });
+  const randomize = h('input', {
+    type: 'checkbox',
+    onchange: () => {
+      const layer = currentLayer();
+      if (layer) layer.p5!.randomizeSeed = randomize.checked;
+    },
+  });
+  const rasterize = h('button', { type: 'button', onclick: () => commands.rasterize() }, 'ラスタライズ');
+  const sample = h('select', {
+    'aria-label': 'サンプル',
+    onchange: () => {
+      const found = SAMPLES[Number(sample.value)];
+      sample.value = '';
+      // エディタの取り消し(Ctrl+Z)で元のコードに戻せるように、編集として反映する
+      if (found) editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: found[1] } });
+    },
+  }, h('option', { value: '' }, 'サンプル…'), ...SAMPLES.map(([name], i) => h('option', { value: i }, name)));
+  const target = h('span', { class: 'p5-target' });
+  const collapse = iconButton('chevron', 'p5 パネルの折りたたみ', () => root.classList.toggle('collapsed'));
+
+  const resizer = h('div', { class: 'resizer', title: 'ドラッグで高さを変える' });
+  resizer.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    resizer.setPointerCapture(e.pointerId);
+    const startY = e.clientY;
+    const startH = root.getBoundingClientRect().height;
+    const move = (m: PointerEvent) => {
+      const height = Math.max(120, Math.min(window.innerHeight * 0.75, startH + startY - m.clientY));
+      root.style.height = `${height}px`;
+    };
+    resizer.addEventListener('pointermove', move);
+    resizer.addEventListener('lostpointercapture', () => resizer.removeEventListener('pointermove', move), { once: true });
+  });
+
+  const root = h('section', { class: 'p5-dock' },
+    resizer,
+    h('div', { class: 'p5-bar' },
+      runButton, stopButton, target,
+      h('label', { class: 'inline' }, 'シード', seed), dice,
+      h('label', { class: 'inline' }, randomize, '実行ごとにランダム'),
+      h('span', { class: 'version' }, `p5 ${P5_VERSION}`),
+      sample, rasterize,
+      h('span', { class: 'spacer' }),
+      collapse,
+    ),
+    h('div', { class: 'p5-body' }, editorHost, output),
+  );
+
+  function render() {
+    syncEditor();
+    const layer = currentLayer();
+    target.textContent = layer ? layer.name : '新しい p5 レイヤー';
+    for (const el of [seed, dice, randomize, rasterize]) el.disabled = !layer;
+    if (document.activeElement !== seed) seed.value = layer ? String(layer.p5!.seed) : '';
+    randomize.checked = layer?.p5!.randomizeSeed ?? false;
+    const running = !!layer && p5.isRunning(layer.id);
+    stopButton.disabled = !running;
+    root.classList.toggle('running', running);
+  }
+
+  p5.events = {
+    clear: () => output.replaceChildren(),
+    log: (level, text) => {
+      output.append(h('div', { class: `line ${level}` }, text));
+      output.scrollTop = output.scrollHeight;
+    },
+    error: (layer, error, code) => {
+      errors.set(layer.id, { error, code });
+      if (layer.id === shownKey) showMarks();
+    },
+    clearError: (layer) => {
+      errors.delete(layer.id);
+      if (layer.id === shownKey) showMarks();
+    },
+    running: () => store.emit('doc'),
+  };
+
+  store.on('doc', render);
+  render();
+  return root;
+}

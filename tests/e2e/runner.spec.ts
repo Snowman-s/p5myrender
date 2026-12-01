@@ -131,3 +131,18 @@ test.describe('画面の拡大率 150%', () => {
     expect(r.probes.map((p: number[]) => p[0])).toEqual([0, 255, 255]);
   });
 });
+
+for (const locale of ['ja-JP', 'en-US']) {
+  test.describe(`通信先の確認 ${locale}`, () => {
+    test.use({ locale });
+    test('ランナーは p5 本体の他に何も取りに行かない', async ({ page }) => {
+      await page.goto('/tests/e2e/harness.html');
+      await page.waitForFunction(() => 'run' in window);
+      const urls: string[] = [];
+      page.on('request', (r) => urls.push(r.url()));
+      await page.evaluate(() => (window as any).run('function setup() { circle(10, 10, 5); }'));
+      await page.waitForTimeout(500);
+      expect(urls.filter((u) => !u.startsWith('about:'))).toEqual(['http://localhost:5173/vendor/p5/2.4.0/p5.min.js']);
+    });
+  });
+}
