@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><title>runner harness</title>
+<script type="module">
+  import { runSketch } from '/src/p5runner/runner.ts';
+  window.run = async (code, opts = {}) => {
+    const { w = 800, h = 600, seed = 1, belowColor = null, doneTimeoutMs, probes = [] } = opts;
+    const logs = [];
+    let belowRequested = false;
+    const res = await runSketch({
+      code, seed, docW: w, docH: h, doneTimeoutMs,
+      getBelow: () => {
+        belowRequested = true;
+        const a = new Uint8ClampedArray(w * h * 4);
+        if (belowColor) for (let i = 0; i < a.length; i += 4) a.set(belowColor, i);
+        return a.buffer;
+      },
+      onLog: (level, text) => logs.push({ level, text }),
+    }).result;
+    const out = { status: res.status, logs, belowRequested, error: res.error ?? null };
+    if (res.status === 'done') {
+      const d = res.pixels.data;
+      out.probes = probes.map(([x, y]) => Array.from(d.slice((y * w + x) * 4, (y * w + x) * 4 + 4)));
+      let opaque = 0, hash = 2166136261;
+      for (let i = 0; i < d.length; i++) {
+        hash = Math.imul(hash ^ d[i], 16777619) >>> 0;
+        if (i % 4 === 3 && d[i] > 0) opaque++;
+      }
+      Object.assign(out, { opaque, hash });
+    }
+    out.leftover = document.querySelectorAll('iframe').length;
+    return out;
+  };
+</script>
