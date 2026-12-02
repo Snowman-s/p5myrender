@@ -34,6 +34,15 @@ const PATHS = {
   stop: 'M6 6h12v12H6z',
   dice: 'M4 4h16v16H4z M8.500 8.500h.010 M15.500 15.500h.010 M12 12h.010 M15.500 8.500h.010 M8.500 15.500h.010',
   chevron: 'M6 9l6 6 6-6',
+  brush: 'M4 20c3 0 5-1 5-4l-1-1c-3 0-4 2-4 5z M9 15l9-10 2 2-10 9',
+  fill: 'M5 11l7-7 7 7-7 7z M19 15c1.500 2 2 3 2 4a2 2 0 01-4 0c0-1 .5-2 2-4z',
+  lasso: 'M12 4c5 0 9 2 9 5s-4 5-9 5-9-2-9-5 4-5 9-5z M9 14c-1 3 0 5 3 6',
+  eyedropper: 'M16 4l4 4-2 2-4-4z M14 8L5 17v3h3l9-9',
+  selectRect: 'M4 4h4 M10 4h4 M16 4h4 M20 4v4 M20 10v4 M20 16v4 M16 20h4 M10 20h4 M4 20h4 M4 16v4 M4 10v4 M4 4v4',
+  selectLasso: 'M12 4c3 0 6 1 8 3 M4 7c2-2 5-3 8-3 M21 9c0 3-4 5-9 5 M3 9c0 2 2 4 5 4.500 M9 14c-1 3 0 5 3 6',
+  clip: 'M5 5h9v9H5z M10 10h9v9h-9z',
+  lock: 'M6 11h12v9H6z M8 11V8a4 4 0 018 0v3',
+  swap: 'M7 4L3 8l4 4 M3 8h14 M17 20l4-4-4-4 M21 16H7',
 };
 
 export function icon(name: keyof typeof PATHS): SVGSVGElement {

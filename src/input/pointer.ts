@@ -1,9 +1,13 @@
 /** ペン・マウス・ホイールの入力(SPEC §6.5) */
+import { floodFill, fillPolygon, type Paint } from '../engine/fill-tool';
 import { PaintSession } from '../engine/paint-session';
+import { Stabilizer } from '../engine/stabilizer';
 import { screenToDoc, type Point } from '../engine/view';
 import type { StrokePoint } from '../engine/stroke';
-import { record } from '../state/actions';
-import { store } from '../state/store';
+import { record, setSelection } from '../state/actions';
+import { rgbToHex } from '../state/color';
+import { makeSelection, rectPoints } from '../state/selection';
+import { isStrokeTool, store, type StrokeToolId } from '../state/store';
 import type { CanvasView } from '../ui/canvas-view';
 import { toast } from '../ui/toast';
 import { keys } from './modifiers';
@@ -11,6 +15,8 @@ import { keys } from './modifiers';
 type Drag =
   | { mode: 'stroke'; label: string }
   | { mode: 'line'; label: string; press: StrokePoint; pressScreen: Point; from: Point | null; end: Point; pressure: number }
+  | { mode: 'pick' }
+  | { mode: 'shape'; shape: 'rect' | 'lasso'; purpose: 'select' | 'fill'; start: Point; points: Point[] }
   | { mode: 'pan'; last: Point }
   | { mode: 'rotate'; startAngle: number; startRotation: number };
 
@@ -22,6 +28,7 @@ const LINE_DRAG_THRESHOLD = 4;
 export class PointerInput {
   private drag: Drag | null = null;
   private pointerId = -1;
+  private stabilizer: Stabilizer | null = null;
   private lastEnd: Point | null = null;
   private lastEndDoc = store.doc;
 
@@ -75,6 +82,15 @@ export class PointerInput {
       } else {
         this.drag = { mode: 'pan', last: screen };
       }
+    } else if (e.altKey || store.tool === 'eyedropper') {
+      // Alt を押している間は、どのツールでも一時的にスポイトになる
+      this.drag = { mode: 'pick' };
+      this.pick(e);
+    } else if (store.tool === 'fill') {
+      this.fill(e);
+      return;
+    } else if (store.tool === 'selectRect' || store.tool === 'selectLasso' || store.tool === 'lasso') {
+      if (!this.beginShape(e)) return;
     } else if (!this.beginStroke(e)) {
       return;
     }
@@ -82,23 +98,109 @@ export class PointerInput {
     this.view.canvas.setPointerCapture(e.pointerId);
   }
 
-  private beginStroke(e: PointerEvent): boolean {
-    const tail = e.pointerType === 'pen' && ((e.buttons & TAIL_BUTTONS) !== 0 || e.button === TAIL_BUTTON);
-    const tool = tail || store.tool === 'eraser' ? 'eraser' : 'pen';
+  /** 描き込める状態のレイヤーを返す。だめなら理由を通知して null */
+  private paintableLayer() {
     const layer = store.activeLayer;
     if (layer.kind === 'p5') {
       toast('p5 レイヤーには描けません。ラスタライズするか新しいレイヤーに描いてください');
-      return false;
+      return null;
     }
     if (!layer.visible) {
       toast('非表示のレイヤーには描けません');
+      return null;
+    }
+    return layer;
+  }
+
+  private docPoint(e: MouseEvent): Point {
+    return screenToDoc(store.view, this.screen(e));
+  }
+
+  /** スポイト: 表示中の合成結果の色を取る。完全に透明なら何もしない */
+  private pick(e: PointerEvent) {
+    const p = this.docPoint(e);
+    const c = this.view.sample(p.x, p.y);
+    if (!c || c[3] === 0) return;
+    store.color = rgbToHex(c[0], c[1], c[2]);
+    store.emit('tool');
+  }
+
+  private paint(): Paint {
+    return { color: store.color, alpha: store.alpha, selection: store.selection };
+  }
+
+  private fill(e: PointerEvent) {
+    const layer = this.paintableLayer();
+    if (!layer) return;
+    const entry = floodFill(layer, store.doc.layers, this.docPoint(e), store.fill, this.paint());
+    if (entry) {
+      record(entry);
+      store.emit('pixels');
+    }
+  }
+
+  private beginShape(e: PointerEvent): boolean {
+    const purpose = store.tool === 'lasso' ? 'fill' : 'select';
+    if (purpose === 'fill') {
+      const layer = this.paintableLayer();
+      if (!layer) return false;
+      if (store.lassoErase && layer.lockAlpha) {
+        toast('透明ピクセルをロックしているレイヤーは消せません');
+        return false;
+      }
+    }
+    const start = this.docPoint(e);
+    this.drag = { mode: 'shape', shape: store.tool === 'selectRect' ? 'rect' : 'lasso', purpose, start, points: [start] };
+    return true;
+  }
+
+  private moveShape(drag: Extract<Drag, { mode: 'shape' }>, e: PointerEvent) {
+    if (drag.shape === 'rect') {
+      drag.points = rectPoints(drag.start, this.docPoint(e));
+    } else {
+      const events = e.getCoalescedEvents?.() ?? [];
+      for (const ev of events.length ? events : [e]) {
+        const p = this.docPoint(ev);
+        const last = drag.points[drag.points.length - 1];
+        if (Math.hypot(p.x - last.x, p.y - last.y) >= 0.5 / store.view.zoom) drag.points.push(p);
+      }
+    }
+    this.view.outline = { points: drag.points, closed: drag.shape === 'rect' };
+    this.view.redraw();
+  }
+
+  private finishShape(drag: Extract<Drag, { mode: 'shape' }>) {
+    this.view.outline = null;
+    this.view.redraw();
+    if (drag.purpose === 'select') {
+      const label = drag.shape === 'rect' ? '矩形選択' : '投げなわ選択';
+      const selection = makeSelection(drag.points);
+      // クリックだけなら選択を解除する
+      if (selection) setSelection(selection, label);
+      else if (store.selection) setSelection(null, '選択解除');
+      return;
+    }
+    const entry = fillPolygon(store.activeLayer, drag.points, store.lassoErase, this.paint());
+    if (entry) {
+      record(entry);
+      store.emit('pixels');
+    }
+  }
+
+  private beginStroke(e: PointerEvent): boolean {
+    const tail = e.pointerType === 'pen' && ((e.buttons & TAIL_BUTTONS) !== 0 || e.button === TAIL_BUTTON);
+    const tool: StrokeToolId = tail ? 'eraser' : isStrokeTool(store.tool) ? store.tool : 'pen';
+    const layer = this.paintableLayer();
+    if (!layer) return false;
+    const erase = tool === 'eraser';
+    if (erase && layer.lockAlpha) {
+      toast('透明ピクセルをロックしているレイヤーは消せません');
       return false;
     }
-    const erase = tool === 'eraser';
-    const label = erase ? '消しゴム' : 'ペン';
+    const label = erase ? '消しゴム' : tool === 'brush' ? 'ブラシ' : 'ペン';
     const settings = { ...store.settings[tool] };
     if (!erase) settings.opacity = store.alpha;
-    this.view.session = new PaintSession(layer, settings, erase, store.color);
+    this.view.session = new PaintSession(layer, settings, erase, store.color, store.selection);
     const point = this.strokePoint(e);
     if (this.lastEndDoc !== store.doc) this.lastEnd = null;
 
@@ -111,8 +213,10 @@ export class PointerInput {
       this.updateLine(drag, e);
     } else {
       this.drag = { mode: 'stroke', label };
-      this.view.session.add([point]);
-      this.lastEnd = point;
+      this.stabilizer = new Stabilizer(settings.stabilizer);
+      const first = this.stabilizer.add(point);
+      this.view.session.add([first]);
+      this.lastEnd = first;
       this.lastEndDoc = store.doc;
       this.view.invalidate();
     }
@@ -151,9 +255,13 @@ export class PointerInput {
       this.view.rotateTo(drag.startRotation + Math.atan2(now.y - c.y, now.x - c.x) - drag.startAngle);
     } else if (drag.mode === 'line') {
       this.updateLine(drag, e);
+    } else if (drag.mode === 'pick') {
+      this.pick(e);
+    } else if (drag.mode === 'shape') {
+      this.moveShape(drag, e);
     } else {
       const events = e.getCoalescedEvents?.() ?? [];
-      const points = (events.length ? events : [e]).map((ev) => this.strokePoint(ev));
+      const points = (events.length ? events : [e]).map((ev) => this.stabilizer!.add(this.strokePoint(ev)));
       this.view.session!.add(points);
       this.lastEnd = points[points.length - 1];
       this.view.invalidate();
@@ -164,8 +272,15 @@ export class PointerInput {
     const drag = this.drag;
     if (!drag || e.pointerId !== this.pointerId) return;
     this.drag = null;
+    if (drag.mode === 'shape') this.finishShape(drag);
     if (drag.mode !== 'stroke' && drag.mode !== 'line') return;
     const session = this.view.session!;
+    if (drag.mode === 'stroke') {
+      // 補正で遅れている分を、ペンの位置まで追いつかせる
+      const tail = this.stabilizer!.finish();
+      session.add(tail);
+      if (tail.length) this.lastEnd = tail[tail.length - 1];
+    }
     if (drag.mode === 'line') {
       this.lastEnd = drag.end;
       this.lastEndDoc = store.doc;

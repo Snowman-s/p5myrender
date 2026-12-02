@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { floodRegion, resizeRegion } from '../../src/engine/fill';
+import { paintOperation } from '../../src/engine/pixel-entry';
+import { Stabilizer, stabilizerWindow } from '../../src/engine/stabilizer';
+import { StrokeSampler } from '../../src/engine/stroke';
+import { makeSelection, rectPoints } from '../../src/state/selection';
+
+/** 文字の並び(# が不透明な黒、. が透明)から画素列を作る */
+function image(rows: string[]) {
+  const h = rows.length;
+  const w = rows[0].length;
+  const data = new Uint8ClampedArray(w * h * 4);
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') data.set([0, 0, 0, 255], (y * w + x) * 4); }));
+  return { data, w, h };
+}
+
+const count = (mask: Uint8Array) => mask.reduce((a, v) => a + v, 0);
+
+describe('塗りつぶしの範囲', () => {
+  const box = image([
+    '.......',
+    '.#####.',
+    '.#...#.',
+    '.#...#.',
+    '.#####.',
+    '.......',
+  ]);
+
+  it('線で閉じた内側だけを塗り、外には漏れない', () => {
+    const r = floodRegion(box.data, box.w, box.h, 3, 2, 0);
+    expect(count(r.mask)).toBe(6);
+    expect(r.rect).toEqual({ x: 2, y: 2, w: 3, h: 2 });
+  });
+
+  it('外側からは線の外全体を塗る', () => {
+    const r = floodRegion(box.data, box.w, box.h, 0, 0, 0);
+    expect(count(r.mask)).toBe(7 * 6 - 14 - 6);
+  });
+
+  it('線に隙間があれば内側にも広がる', () => {
+    const open = image([
+      '.....',
+      '.###.',
+      '.#...',
+      '.###.',
+      '.....',
+    ]);
+    expect(count(floodRegion(open.data, open.w, open.h, 2, 2, 0).mask)).toBe(25 - 7);
+  });
+
+  it('色の誤差の範囲内なら同じ色として扱う', () => {
+    const data = new Uint8ClampedArray(3 * 4);
+    data.set([10, 10, 10, 255, 20, 20, 20, 255, 60, 60, 60, 255]);
+    expect(count(floodRegion(data, 3, 1, 0, 0, 5).mask)).toBe(1);
+    expect(count(floodRegion(data, 3, 1, 0, 0, 10).mask)).toBe(2);
+    expect(count(floodRegion(data, 3, 1, 0, 0, 255).mask)).toBe(3);
+  });
+
+  it('1px 広げると、線との境目の隙間が無くなる', () => {
+    const inside = floodRegion(box.data, box.w, box.h, 3, 2, 0);
+    const grown = resizeRegion(inside, box.w, box.h, 1);
+    // 内側 3×2 の周囲 1px(8 方向)が加わり、5×4 になる
+    expect(count(grown.mask)).toBe(20);
+    expect(grown.rect).toEqual({ x: 1, y: 1, w: 5, h: 4 });
+  });
+
+  it('広げる量は 8 方向で、ドキュメントの外には出ない', () => {
+    const corner = image(['..', '..']);
+    const r = floodRegion(corner.data, 2, 2, 0, 0, 0);
+    expect(count(resizeRegion(r, 2, 2, 5).mask)).toBe(4);
+  });
+
+  it('縮めると、外周が 1px 減る', () => {
+    const open = image(['.....', '.....', '.....', '.....', '.....']);
+    const r = floodRegion(open.data, 5, 5, 2, 2, 0);
+    // 全面が塗られている場合、ドキュメントの端も縮む
+    expect(count(resizeRegion(r, 5, 5, -1).mask)).toBe(9);
+    expect(count(resizeRegion(r, 5, 5, -2).mask)).toBe(1);
+  });
+});
+
+describe('手ブレ補正', () => {
+  it('強さ 0 なら入力をそのまま返す', () => {
+    const s = new Stabilizer(0);
+    expect(s.add({ x: 3, y: 4, pressure: 0.5 })).toEqual({ x: 3, y: 4, pressure: 0.5 });
+    expect(s.finish()).toEqual([]);
+  });
+
+  it('直近 N 点の平均を返す', () => {
+    expect(stabilizerWindow(8)).toBe(3);
+    const s = new Stabilizer(8);
+    s.add({ x: 0, y: 0, pressure: 1 });
+    s.add({ x: 3, y: 0, pressure: 1 });
+    expect(s.add({ x: 6, y: 0, pressure: 1 }).x).toBe(3);
+    expect(s.add({ x: 9, y: 0, pressure: 1 }).x).toBe(6);
+  });
+
+  it('離したあとに最後の点を足して、線の端をペンの位置まで追いつかせる', () => {
+    const s = new Stabilizer(8);
+    for (const x of [0, 3, 6, 9]) s.add({ x, y: 0, pressure: 1 });
+    const tail = s.finish();
+    expect(tail).toHaveLength(3);
+    expect(tail[tail.length - 1].x).toBe(9);
+  });
+});
+
+describe('ブラシのスタンプ', () => {
+  it('密度と筆圧で濃さが決まり、間隔は設定の倍率になる', () => {
+    const s = new StrokeSampler({ size: 20, pressureSize: false, minSize: 0, density: 0.4, pressureOpacity: true, spacing: 0.25 });
+    const stamps = [
+      ...s.add({ x: 0, y: 0, pressure: 0.5 }),
+      ...s.add({ x: 20, y: 0, pressure: 0.5 }),
+    ];
+    expect(stamps[0].alpha).toBeCloseTo(0.2);
+    // 間隔は 20 × 0.25 = 5px
+    expect(stamps.map((p) => Math.round(p.x))).toEqual([0, 5, 10, 15, 20]);
+  });
+
+  it('省略時は濃さ 1、間隔はサイズの 10%', () => {
+    const s = new StrokeSampler({ size: 20, pressureSize: false, minSize: 0 });
+    const stamps = [...s.add({ x: 0, y: 0, pressure: 0.3 }), ...s.add({ x: 4, y: 0, pressure: 0.3 })];
+    expect(stamps.every((p) => p.alpha === 1)).toBe(true);
+    expect(stamps).toHaveLength(3);
+  });
+});
+
+describe('選択範囲と透明ロック', () => {
+  it('面積の無い選択は作らない', () => {
+    expect(makeSelection([{ x: 1, y: 1 }, { x: 5, y: 1 }])).toBeNull();
+    expect(makeSelection(rectPoints({ x: 3, y: 3 }, { x: 3, y: 9 }))).toBeNull();
+    expect(makeSelection(rectPoints({ x: 3, y: 3 }, { x: 9, y: 9 }))?.bounds).toEqual({ x0: 3, y0: 3, x1: 9, y1: 9 });
+  });
+
+  it('透明ロック中は既存の色の上にだけ重ね、消すことはできない', () => {
+    expect(paintOperation(false, false)).toBe('source-over');
+    expect(paintOperation(false, true)).toBe('source-atop');
+    expect(paintOperation(true, false)).toBe('destination-out');
+    expect(paintOperation(true, true)).toBeNull();
+  });
+});

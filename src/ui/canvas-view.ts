@@ -3,7 +3,7 @@ import { composite, drawLayers, groupStart } from '../engine/compositor';
 import type { PaintSession } from '../engine/paint-session';
 import { centerView, fitView, flipAt, rotateAt, viewMatrix, zoomAt, type Point } from '../engine/view';
 import { context2d, makeCanvas, type Layer } from '../state/layer';
-import { store } from '../state/store';
+import { isStrokeTool, store } from '../state/store';
 import { h } from './dom';
 
 export class CanvasView {
@@ -13,6 +13,8 @@ export class CanvasView {
   session: PaintSession | null = null;
   /** カーソルの画面上の位置 */
   cursor: Point | null = null;
+  /** ドラッグ中の選択範囲や投げなわの軌跡(ドキュメント座標) */
+  outline: { points: Point[]; closed: boolean } | null = null;
 
   private composed = makeCanvas(1, 1);
   /** 描画中に毎回合成し直さなくて済むように、対象より下の結果を取っておく */
@@ -104,6 +106,16 @@ export class CanvasView {
     drawLayers(ctx, doc.layers.slice(this.below.start), (l: Layer) => (l === session.layer ? preview : l.canvas));
   }
 
+  /** 表示中の合成結果(用紙を含む)の 1 画素。範囲の外なら null */
+  sample(x: number, y: number): [number, number, number, number] | null {
+    this.render();
+    const { width, height } = this.composed;
+    const px = Math.floor(x), py = Math.floor(y);
+    if (px < 0 || py < 0 || px >= width || py >= height) return null;
+    const d = context2d(this.composed).getImageData(px, py, 1, 1).data;
+    return [d[0], d[1], d[2], d[3]];
+  }
+
   /** 合成結果。取り出す前に未反映の変更を反映する */
   render() {
     if (this.needComposite) {
@@ -130,13 +142,17 @@ export class CanvasView {
     ctx.imageSmoothingEnabled = view.zoom < 2;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(this.composed, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    const lineWidth = 1 / view.zoom;
+    if (store.selection) drawOutline(ctx, store.selection.points, true, lineWidth);
+    if (this.outline) drawOutline(ctx, this.outline.points, this.outline.closed, lineWidth);
     ctx.restore();
 
     this.drawCursor(ctx);
   }
 
   private drawCursor(ctx: CanvasRenderingContext2D) {
-    if (!this.cursor || store.tool === 'hand') return;
+    if (!this.cursor || !isStrokeTool(store.tool)) return;
     const radius = (store.settings[store.tool].size * store.view.zoom) / 2;
     if (radius < 2) return;
     ctx.lineWidth = 1;
@@ -178,6 +194,26 @@ export class CanvasView {
   pan(dx: number, dy: number) {
     this.update({ ...store.view, panX: store.view.panX + dx, panY: store.view.panY + dy });
   }
+}
+
+/** 白と黒の破線で、どんな背景の上でも見える輪郭を描く */
+function drawOutline(ctx: CanvasRenderingContext2D, points: readonly Point[], closed: boolean, lineWidth: number) {
+  if (points.length < 2) return;
+  const trace = () => {
+    ctx.beginPath();
+    points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    if (closed) ctx.closePath();
+  };
+  ctx.save();
+  ctx.lineWidth = lineWidth;
+  ctx.strokeStyle = '#ffffff';
+  trace();
+  ctx.stroke();
+  ctx.strokeStyle = '#000000';
+  ctx.setLineDash([4 * lineWidth, 4 * lineWidth]);
+  trace();
+  ctx.stroke();
+  ctx.restore();
 }
 
 function makeChecker(ctx: CanvasRenderingContext2D): CanvasPattern {

@@ -1,7 +1,7 @@
 /** ツール一覧と、ツールの設定・描画色 */
 import type { PaintSettings } from '../engine/paint-session';
 import { formatColor, hexToRgb, parseColor, rgbToHex } from '../state/color';
-import { store, type ToolId } from '../state/store';
+import { isStrokeTool, store, type ToolId } from '../state/store';
 import { createColorWheel } from './color-wheel';
 import { h, iconButton } from './dom';
 
@@ -9,9 +9,24 @@ const MAX_SIZE = 1000;
 
 const TOOLS: { id: ToolId; title: string }[] = [
   { id: 'pen', title: 'ペン (P)' },
+  { id: 'brush', title: 'ブラシ (B)' },
   { id: 'eraser', title: '消しゴム (E)' },
+  { id: 'fill', title: '塗りつぶし (G)' },
+  { id: 'lasso', title: '投げなわ塗り (J)' },
+  { id: 'eyedropper', title: 'スポイト (I / Alt)' },
+  { id: 'selectRect', title: '矩形選択 (M)' },
+  { id: 'selectLasso', title: '投げなわ選択 (L)' },
   { id: 'hand', title: '手のひら (H / Space)' },
 ];
+
+/** クリスタのサイズ一覧のように、丸の大きさでサイズを選ぶ */
+const SIZE_PRESETS = [1, 2, 3, 5, 8, 12, 20, 30, 50, 80, 120, 200];
+
+export function swapColors() {
+  [store.color, store.subColor] = [store.subColor, store.color];
+  [store.alpha, store.subAlpha] = [store.subAlpha, store.alpha];
+  store.emit('tool');
+}
 
 export function setTool(tool: ToolId) {
   store.tool = tool;
@@ -19,7 +34,7 @@ export function setTool(tool: ToolId) {
 }
 
 export function stepBrushSize(direction: 1 | -1) {
-  if (store.tool === 'hand') return;
+  if (!isStrokeTool(store.tool)) return;
   const s = store.settings[store.tool];
   // 小さいサイズでは 1px 刻み、大きいサイズでは割合で変える
   const step = Math.max(1, Math.round(s.size * 0.1));
@@ -62,7 +77,9 @@ export function createToolProps(): HTMLElement {
   const chG = channel('G', 255, rgbWrite(1));
   const chB = channel('B', 255, rgbWrite(2));
   const chA = channel('A', 255, (v) => { store.alpha = v / 255; store.emit('tool'); });
-  const swatch = h('div', { class: 'swatch', 'aria-hidden': 'true' }, h('div', {}));
+  const swatch = h('div', { class: 'swatch', 'aria-hidden': 'true', title: 'メイン色' }, h('div', {}));
+  const subSwatch = h('div', { class: 'swatch sub', 'aria-hidden': 'true', title: 'サブ色' }, h('div', {}));
+  const swap = iconButton('swap', 'メイン色とサブ色を入れ替える (X)', swapColors, { 'data-testid': 'swap-colors' });
   // #rrggbb のほか、アルファ付きの #rrggbbaa も受け付ける
   const hex = h('input', {
     type: 'text', class: 'hex', maxlength: 9, 'aria-label': '色(16進数)', spellcheck: 'false',
@@ -83,7 +100,7 @@ export function createToolProps(): HTMLElement {
     h('h2', {}, '描画色'),
     wheel.el,
     h('div', { class: 'channels' }, chR.label, chG.label, chB.label, chA.label),
-    h('div', { class: 'color-row' }, swatch, hex),
+    h('div', { class: 'color-row' }, swatch, subSwatch, swap, hex),
     body,
   );
 
@@ -110,6 +127,34 @@ export function createToolProps(): HTMLElement {
     return h('label', { class: 'field' }, h('span', {}, label, out), input);
   }
 
+  /** 設定欄に使う、選択肢の一覧 */
+  function choice(label: string, options: [string, string][], read: () => string, write: (v: string) => void, key: string) {
+    const select = h('select', {
+      'aria-label': label, 'data-setting': key,
+      onchange: () => { write(select.value); select.blur(); store.emit('tool'); },
+    }, ...options.map(([value, text]) => h('option', { value }, text)));
+    sync.push(() => { select.value = read(); });
+    return h('label', { class: 'field' }, h('span', {}, label), select);
+  }
+
+  function presets(s: PaintSettings) {
+    const row = h('div', { class: 'size-presets', role: 'group', 'aria-label': 'サイズのプリセット' });
+    const buttons = SIZE_PRESETS.map((size) => {
+      // 大きいサイズも一覧に収まるように、直径は平方根で縮める
+      const d = Math.max(2, Math.min(18, Math.round(Math.sqrt(size) * 1.6)));
+      const dot = h('span', { class: 'dot' });
+      dot.style.width = dot.style.height = `${d}px`;
+      const b = h('button', {
+        type: 'button', title: `${size} px`, 'aria-label': `サイズ ${size} px`, 'data-size': size,
+        onclick: () => { s.size = size; b.blur(); store.emit('tool'); },
+      }, dot);
+      return b;
+    });
+    row.append(...buttons);
+    sync.push(() => buttons.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.size) === s.size))));
+    return row;
+  }
+
   function build(tool: ToolId) {
     sync = [];
     body.replaceChildren();
@@ -117,28 +162,71 @@ export function createToolProps(): HTMLElement {
       body.append(h('p', { class: 'hint' }, 'ドラッグでスクロールします。どのツールでも Space を押している間は手のひらになります。'));
       return;
     }
+    if (tool === 'eyedropper') {
+      body.append(
+        h('h2', {}, 'スポイト'),
+        h('p', { class: 'hint' }, '表示中の合成結果から色を取ります。ドラッグしながら選べます。どのツールでも Alt を押している間は一時的にスポイトになります。'),
+      );
+      return;
+    }
+    if (tool === 'selectRect' || tool === 'selectLasso') {
+      body.append(
+        h('h2', {}, tool === 'selectRect' ? '矩形選択' : '投げなわ選択'),
+        h('p', { class: 'hint' }, 'ドラッグで範囲を選びます。描画・塗りつぶし・消去(Del)は、選択範囲の中だけに効きます。クリックで解除、Ctrl+A で全選択、Ctrl+D で解除します。'),
+      );
+      return;
+    }
+    if (tool === 'fill') {
+      const f = store.fill;
+      body.append(
+        h('h2', {}, '塗りつぶし'),
+        slider('色の誤差', () => f.tolerance, (v) => { f.tolerance = v; }, { min: 0, max: 255, unit: '', key: 'tolerance' }),
+        choice('参照するレイヤー', [['layer', '編集中のレイヤーのみ'], ['all', '全レイヤー(用紙を除く)']],
+          () => f.reference, (v) => { f.reference = v as typeof f.reference; }, 'reference'),
+        slider('領域の拡大縮小', () => f.grow, (v) => { f.grow = v; }, { min: -10, max: 20, unit: ' px', key: 'grow' }),
+        h('p', { class: 'hint' }, '不透明度は描画色の A で決まります。'),
+      );
+      return;
+    }
+    if (tool === 'lasso') {
+      body.append(
+        h('h2', {}, '投げなわ塗り'),
+        choice('操作', [['paint', '塗る'], ['erase', '消す']],
+          () => (store.lassoErase ? 'erase' : 'paint'), (v) => { store.lassoErase = v === 'erase'; }, 'lassoMode'),
+        h('p', { class: 'hint' }, 'ドラッグで囲んだ範囲を、メイン色で塗ります。'),
+      );
+      return;
+    }
     const s: PaintSettings = store.settings[tool];
-    const percent = (key: 'opacity' | 'minSize' | 'hardness') => ({
-      read: () => Math.round(s[key] * 100),
+    const percent = (key: 'opacity' | 'minSize' | 'hardness' | 'density') => ({
+      read: () => Math.round((s[key] ?? 1) * 100),
       write: (v: number) => { s[key] = v / 100; },
     });
     const opacity = percent('opacity');
     const min = percent('minSize');
     const hard = percent('hardness');
-    const pressure = h('input', {
-      type: 'checkbox', 'data-setting': 'pressureSize',
-      onchange: () => { s.pressureSize = pressure.checked; pressure.blur(); store.emit('tool'); },
-    });
-    sync.push(() => { pressure.checked = s.pressureSize; });
+    const density = percent('density');
+    const check = (label: string, key: 'pressureSize' | 'pressureOpacity') => {
+      const input = h('input', {
+        type: 'checkbox', 'data-setting': key,
+        onchange: () => { s[key] = input.checked; input.blur(); store.emit('tool'); },
+      });
+      sync.push(() => { input.checked = !!s[key]; });
+      return h('label', { class: 'check' }, input, label);
+    };
 
     body.append(
-      h('h2', {}, tool === 'pen' ? 'ペン' : '消しゴム'),
+      h('h2', {}, tool === 'pen' ? 'ペン' : tool === 'brush' ? 'ブラシ' : '消しゴム'),
       slider('サイズ', () => s.size, (v) => { s.size = v; }, { min: 1, max: MAX_SIZE, unit: ' px', key: 'size', to: toSlider, from: fromSlider }),
-      // ペンの不透明度は描画色のアルファで決まる
+      presets(s),
+      // ペンとブラシの不透明度は描画色のアルファで決まる
       ...(tool === 'eraser' ? [slider('強さ', opacity.read, opacity.write, { min: 1, max: 100, unit: ' %', key: 'opacity' })] : []),
-      ...(tool === 'eraser' ? [slider('硬さ', hard.read, hard.write, { min: 0, max: 100, unit: ' %', key: 'hardness' })] : []),
-      h('label', { class: 'check' }, pressure, '筆圧でサイズ'),
+      ...(tool !== 'pen' ? [slider('硬さ', hard.read, hard.write, { min: 0, max: 100, unit: ' %', key: 'hardness' })] : []),
+      ...(tool === 'brush' ? [slider('密度', density.read, density.write, { min: 1, max: 100, unit: ' %', key: 'density' })] : []),
+      check('筆圧でサイズ', 'pressureSize'),
+      ...(tool === 'brush' ? [h('br'), check('筆圧で不透明度', 'pressureOpacity')] : []),
       slider('最小サイズ', min.read, min.write, { min: 0, max: 100, unit: ' %', key: 'minSize' }),
+      slider('手ブレ補正', () => s.stabilizer, (v) => { s.stabilizer = v; }, { min: 0, max: 100, unit: '', key: 'stabilizer' }),
     );
   }
 
@@ -152,6 +240,8 @@ export function createToolProps(): HTMLElement {
       if (document.activeElement !== ch.input) ch.input.value = String(v);
     }
     (swatch.firstElementChild as HTMLElement).style.background = `rgba(${r},${g},${b},${store.alpha})`;
+    const [sr, sg, sb] = hexToRgb(store.subColor);
+    (subSwatch.firstElementChild as HTMLElement).style.background = `rgba(${sr},${sg},${sb},${store.subAlpha})`;
     if (document.activeElement !== hex) hex.value = formatColor(store.color, store.alpha);
   }
   store.on('tool', update);

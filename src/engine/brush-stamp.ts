@@ -7,10 +7,12 @@ export type StampPainter = (ctx: CanvasRenderingContext2D, s: Stamp) => void;
 export function makeStampPainter(color: string, hardness: number, maxSize: number): StampPainter {
   if (hardness >= 1) {
     return (ctx, s) => {
+      ctx.globalAlpha = s.alpha;
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.size / 2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
     };
   }
   // グラデーションは重いので、描き始めに 1 回だけ作って拡大縮小して使う
@@ -26,5 +28,9 @@ export function makeStampPainter(color: string, hardness: number, maxSize: numbe
   g.globalCompositeOperation = 'destination-in';
   g.fillStyle = fade;
   g.fillRect(0, 0, side, side);
-  return (ctx, s) => ctx.drawImage(image, s.x - s.size / 2, s.y - s.size / 2, s.size, s.size);
+  return (ctx, s) => {
+    ctx.globalAlpha = s.alpha;
+    ctx.drawImage(image, s.x - s.size / 2, s.y - s.size / 2, s.size, s.size);
+    ctx.globalAlpha = 1;
+  };
 }

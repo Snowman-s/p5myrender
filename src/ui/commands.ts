@@ -28,6 +28,11 @@ export class Commands {
   ) {}
 
   clearLayer() {
+    const layer = store.activeLayer;
+    if (layer.kind === 'raster' && layer.lockAlpha) {
+      toast('透明ピクセルをロックしているレイヤーは消せません');
+      return;
+    }
     if (!actions.clearLayer()) toast('p5 レイヤーは消去できません。ラスタライズするか削除してください');
   }
 

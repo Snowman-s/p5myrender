@@ -1,13 +1,16 @@
 /** 1 本の線を描き始めてから確定するまで(SPEC §6.4) */
 import type { HistoryEntry } from '../state/history';
 import { context2d, makeCanvas, type Layer } from '../state/layer';
+import type { Selection } from '../state/selection';
 import { makeStampPainter, type StampPainter } from './brush-stamp';
-import { pixelEntry } from './pixel-entry';
+import { clampRect, editRegion, paintOperation } from './pixel-entry';
 import { StrokeSampler, type Stamp, type StrokePoint, type StrokeSettings } from './stroke';
 
 export interface PaintSettings extends StrokeSettings {
   opacity: number;
   hardness: number;
+  /** 手ブレ補正の強さ(0..100) */
+  stabilizer: number;
 }
 
 export class PaintSession {
@@ -24,6 +27,7 @@ export class PaintSession {
     private settings: PaintSettings,
     private erase: boolean,
     color: string,
+    private selection: Selection | null = null,
   ) {
     const { width, height } = layer.canvas;
     let r = PaintSession.reused;
@@ -62,9 +66,12 @@ export class PaintSession {
 
   /** プレビューと確定で同じ重ね方を使い、見た目がずれないようにする */
   private apply(ctx: CanvasRenderingContext2D) {
+    const op = paintOperation(this.erase, this.layer.lockAlpha);
+    if (!op) return;
     ctx.save();
+    if (this.selection) ctx.clip(this.selection.path);
     ctx.globalAlpha = this.settings.opacity;
-    ctx.globalCompositeOperation = this.erase ? 'destination-out' : 'source-over';
+    ctx.globalCompositeOperation = op;
     ctx.drawImage(this.stroke, 0, 0);
     ctx.restore();
   }
@@ -81,15 +88,8 @@ export class PaintSession {
   commit(label: string): HistoryEntry | null {
     const { width, height } = this.layer.canvas;
     const b = this.bounds;
-    const x = Math.max(0, Math.floor(b.x0) - 2);
-    const y = Math.max(0, Math.floor(b.y0) - 2);
-    const w = Math.min(width, Math.ceil(b.x1) + 2) - x;
-    const h = Math.min(height, Math.ceil(b.y1) + 2) - y;
-    if (!(w > 0 && h > 0)) return null;
-    const ctx = context2d(this.layer.canvas);
-    const before = ctx.getImageData(x, y, w, h);
-    this.apply(ctx);
-    const after = ctx.getImageData(x, y, w, h);
-    return pixelEntry(label, this.layer, x, y, before, after);
+    const rect = clampRect(b.x0 - 2, b.y0 - 2, b.x1 + 2, b.y1 + 2, width, height);
+    if (!rect || !paintOperation(this.erase, this.layer.lockAlpha)) return null;
+    return editRegion(label, this.layer, rect, (ctx) => this.apply(ctx));
   }
 }

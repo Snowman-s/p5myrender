@@ -1,6 +1,7 @@
 /** 取り消せる操作。画面の部品とショートカットはここを通して状態を変える */
 import { drawLayers, CANVAS_BLEND } from '../engine/compositor';
-import { pixelEntry } from '../engine/pixel-entry';
+import { clampRect, editRegion, pixelEntry } from '../engine/pixel-entry';
+import { makeSelection, Selection } from './selection';
 import { createDoc, createLayer, nextName, type Doc } from './document';
 import type { HistoryEntry } from './history';
 import { context2d, type Layer, type P5Info } from './layer';
@@ -31,6 +32,7 @@ export function redo() {
 
 export function newDocument(width: number, height: number, paperColor: string) {
   store.doc = createDoc(width, height, paperColor);
+  store.selection = null;
   store.file = null;
   store.history.clear();
   store.dirty = false;
@@ -40,6 +42,7 @@ export function newDocument(width: number, height: number, paperColor: string) {
 /** 読み込んだドキュメントに置き換える */
 export function openDocument(doc: Doc) {
   store.doc = doc;
+  store.selection = null;
   store.history.clear();
   store.dirty = false;
   changed();
@@ -166,10 +169,11 @@ export function mergeDown(): string | null {
   return null;
 }
 
-type LayerKey = 'name' | 'visible' | 'opacity' | 'clip';
+type LayerKey = 'name' | 'visible' | 'opacity' | 'clip' | 'blend' | 'lockAlpha';
 
 const SETTING_LABEL: Record<LayerKey, string> = {
   name: '名前の変更', visible: '表示の切り替え', opacity: '不透明度の変更', clip: 'クリッピング',
+  blend: '合成モードの変更', lockAlpha: '透明ピクセルのロック',
 };
 
 /**
@@ -212,14 +216,41 @@ export function setPaper(patch: Partial<Doc['paper']>, from: Doc['paper'] = { ..
 export function clearLayer(): boolean {
   const layer = store.activeLayer;
   if (layer.kind !== 'raster') return false;
-  const ctx = context2d(layer.canvas);
+  if (layer.lockAlpha) return true;
   const { width, height } = layer.canvas;
-  const before = ctx.getImageData(0, 0, width, height);
-  if (!before.data.some((v) => v !== 0)) return true;
-  ctx.clearRect(0, 0, width, height);
-  record(pixelEntry('レイヤーの消去', layer, 0, 0, before, new ImageData(width, height)));
+  const sel = store.selection;
+  const b = sel?.bounds;
+  const rect = b ? clampRect(b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 1, width, height) : { x: 0, y: 0, w: width, h: height };
+  if (!rect) return true;
+  const ctx = context2d(layer.canvas);
+  if (!ctx.getImageData(rect.x, rect.y, rect.w, rect.h).data.some((v) => v !== 0)) return true;
+  record(editRegion(sel ? '選択範囲の消去' : 'レイヤーの消去', layer, rect, (c) => {
+    c.save();
+    if (sel) c.clip(sel.path);
+    c.clearRect(0, 0, width, height);
+    c.restore();
+  }));
   changed();
   return true;
+}
+
+/** 選択範囲を変える。取り消せる */
+export function setSelection(next: Selection | null, label = '選択範囲') {
+  const prev = store.selection;
+  if (prev === next) return;
+  store.selection = next;
+  // 選択範囲だけの変更は、保存が必要な変更には数えない
+  store.history.push({
+    label, bytes: 0,
+    undo: () => { store.selection = prev; },
+    redo: () => { store.selection = next; },
+  });
+  store.emit('view');
+}
+
+export function selectAll() {
+  const { width, height } = store.doc;
+  setSelection(makeSelection([{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }]), '全選択');
 }
 
 export function rasterizeLayer(layer: Layer) {

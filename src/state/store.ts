@@ -1,10 +1,17 @@
 /** アプリ全体の状態と、変更の通知 */
+import type { FillSettings } from '../engine/fill-tool';
 import type { PaintSettings } from '../engine/paint-session';
 import { initialView, type View } from '../engine/view';
 import { createDoc, type Doc } from './document';
 import { History } from './history';
+import type { Selection } from './selection';
 
-export type ToolId = 'pen' | 'eraser' | 'hand';
+export type ToolId =
+  | 'pen' | 'brush' | 'eraser' | 'fill' | 'lasso' | 'eyedropper' | 'selectRect' | 'selectLasso' | 'hand';
+
+/** サイズや筆圧の設定を持つ、線を描くツール */
+export type StrokeToolId = 'pen' | 'brush' | 'eraser';
+export const isStrokeTool = (t: ToolId): t is StrokeToolId => t === 'pen' || t === 'brush' || t === 'eraser';
 
 /**
  * doc: レイヤー構成や設定 / pixels: 画素 / tool: ツールと色 / view: 表示 / history: 取り消し /
@@ -28,11 +35,23 @@ class Store {
   color = '#000000';
   /** 描画色のアルファ(0〜1)。ペンの不透明度は別に持たず、これを使う */
   alpha = 1;
+  /** サブ色(X でメイン色と入れ替える) */
+  subColor = '#ffffff';
+  subAlpha = 1;
   /** 設定はツールごとに別々に持つ */
-  settings: Record<'pen' | 'eraser', PaintSettings> = {
-    pen: { size: 8, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.2 },
-    eraser: { size: 40, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.5 },
+  settings: Record<StrokeToolId, PaintSettings> = {
+    pen: { size: 8, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.2, stabilizer: 0 },
+    brush: {
+      size: 40, opacity: 1, hardness: 0.3, pressureSize: true, minSize: 0.3, stabilizer: 0,
+      density: 0.4, pressureOpacity: false, spacing: 0.15,
+    },
+    eraser: { size: 40, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.5, stabilizer: 0 },
   };
+  fill: FillSettings = { tolerance: 16, reference: 'layer', grow: 1 };
+  /** 投げなわ塗りで、塗る代わりに消す */
+  lassoErase = false;
+  /** 選択範囲。あれば描画・塗りつぶし・消去はその中だけに効く */
+  selection: Selection | null = null;
   /** ラスターレイヤーを選んでいるときにエディタに出すコード */
   draftCode = DEFAULT_SKETCH;
   /** 保存していない変更があるか。閉じる前や破棄前の警告に使う */

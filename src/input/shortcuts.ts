@@ -1,8 +1,8 @@
 /** キーボードショートカット(SPEC §9.2) */
-import { addRasterLayer, redo, undo } from '../state/actions';
+import { addRasterLayer, redo, selectAll, setSelection, undo } from '../state/actions';
 import { store } from '../state/store';
 import type { Commands } from '../ui/commands';
-import { setTool, stepBrushSize } from '../ui/tool-props';
+import { setTool, stepBrushSize, swapColors } from '../ui/tool-props';
 import { keys } from './modifiers';
 
 /** 文字を打ち込む場所にいる間は、ショートカットを効かせない */
@@ -61,11 +61,20 @@ export function installShortcuts(commands: Commands) {
       else if (e.code === 'KeyZ') e.shiftKey ? redo() : undo();
       else if (e.code === 'KeyY') redo();
       else if (e.code === 'KeyN' && e.shiftKey) addRasterLayer();
+      else if (e.code === 'KeyA') selectAll();
+      else if (e.code === 'KeyD') setSelection(null, '選択解除');
       else handled = false;
     } else if (!e.altKey) {
       // IME が有効でも効くように、文字キーは物理キーで判定する
       if (e.code === 'KeyP') setTool('pen');
+      else if (e.code === 'KeyB') setTool('brush');
       else if (e.code === 'KeyE') setTool('eraser');
+      else if (e.code === 'KeyG') setTool('fill');
+      else if (e.code === 'KeyJ') setTool('lasso');
+      else if (e.code === 'KeyI') setTool('eyedropper');
+      else if (e.code === 'KeyM') setTool('selectRect');
+      else if (e.code === 'KeyL') setTool('selectLasso');
+      else if (e.code === 'KeyX') swapColors();
       else if (e.code === 'KeyH') setTool('hand');
       else if (e.key === '[') stepBrushSize(-1);
       else if (e.key === ']') stepBrushSize(1);
@@ -83,6 +92,8 @@ export function installShortcuts(commands: Commands) {
   };
   window.addEventListener('keyup', (e) => {
     keys.shift = e.shiftKey;
+    // Alt だけを押して離すと、ブラウザのメニューに移ってしまう
+    if (e.key === 'Alt') e.preventDefault();
     if (e.code === 'Space') {
       // フォーカスのあるボタンが Space で押されないようにする
       if (!isTyping(e.target)) e.preventDefault();

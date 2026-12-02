@@ -1,10 +1,19 @@
 import * as actions from '../state/actions';
-import { context2d, isStale, type Layer } from '../state/layer';
+import { context2d, isStale, type BlendMode, type Layer } from '../state/layer';
 import { store } from '../state/store';
 import type { Commands } from './commands';
 import { h, icon, iconButton } from './dom';
 
 const THUMB = 40;
+
+/** SPEC §7.1 の表の並び */
+export const BLEND_MODES: [BlendMode, string][] = [
+  ['normal', '通常'], ['multiply', '乗算'], ['screen', 'スクリーン'], ['overlay', 'オーバーレイ'],
+  ['darken', '比較(暗)'], ['lighten', '比較(明)'], ['colorDodge', '覆い焼きカラー'], ['colorBurn', '焼き込みカラー'],
+  ['add', '加算'], ['hardLight', 'ハードライト'], ['softLight', 'ソフトライト'], ['difference', '差の絶対値'],
+  ['exclusion', '除外'], ['hue', '色相'], ['saturation', '彩度'], ['color', 'カラー'], ['luminosity', '輝度'],
+];
+const BLEND_NAME = new Map(BLEND_MODES);
 
 interface Row {
   el: HTMLLIElement;
@@ -38,6 +47,27 @@ export function createLayerPanel(commands: Commands): HTMLElement {
     },
   });
 
+  const blend = h('select', {
+    'aria-label': '合成モード', 'data-testid': 'layer-blend',
+    onchange: () => {
+      actions.setLayerSetting(store.activeLayer, 'blend', blend.value as BlendMode);
+      blend.blur();
+    },
+  }, ...BLEND_MODES.map(([value, text]) => h('option', { value }, text)));
+  const clip = h('button', {
+    type: 'button', class: 'toggle', 'data-testid': 'layer-clip', title: '下のレイヤーでクリッピング',
+    onclick: () => {
+      const layer = store.activeLayer;
+      // 一番下のレイヤーには、クリッピングする相手がいない
+      if (store.doc.layers.indexOf(layer) === 0) return;
+      actions.setLayerSetting(layer, 'clip', !layer.clip);
+    },
+  }, icon('clip'), 'クリッピング');
+  const lock = h('button', {
+    type: 'button', class: 'toggle', 'data-testid': 'layer-lock', title: '透明ピクセルをロック',
+    onclick: () => actions.setLayerSetting(store.activeLayer, 'lockAlpha', !store.activeLayer.lockAlpha),
+  }, icon('lock'), '透明をロック');
+
   const paperEye = iconButton('eye', '用紙の表示切り替え', () => actions.setPaper({ visible: !store.doc.paper.visible }));
   const paperColor = h('input', {
     type: 'color', 'aria-label': '用紙の色',
@@ -46,7 +76,9 @@ export function createLayerPanel(commands: Commands): HTMLElement {
 
   const root = h('section', { class: 'layer-panel' },
     h('h2', {}, 'レイヤー'),
+    h('label', { class: 'field' }, h('span', {}, '合成モード'), blend),
     h('label', { class: 'field' }, h('span', {}, '不透明度', opacityOut), opacity),
+    h('div', { class: 'toggles' }, clip, lock),
     h('div', { class: 'layer-actions' },
       iconButton('plus', '新規ラスターレイヤー (Ctrl+Shift+N)', actions.addRasterLayer),
       iconButton('p5', '新規 p5 レイヤー', () => actions.addP5Layer()),
@@ -126,6 +158,9 @@ export function createLayerPanel(commands: Commands): HTMLElement {
       row.name.textContent = layer.name;
       const parts: string[] = [];
       if (layer.opacity < 1) parts.push(`${Math.round(layer.opacity * 100)}%`);
+      if (layer.blend !== 'normal') parts.push(BLEND_NAME.get(layer.blend) ?? layer.blend);
+      if (layer.clip) parts.push('クリッピング');
+      if (layer.lockAlpha) parts.push('ロック');
       if (layer.p5) {
         parts.push('p5');
         if (commands.p5.isRunning(layer.id)) parts.push('実行中');
@@ -134,6 +169,10 @@ export function createLayerPanel(commands: Commands): HTMLElement {
       row.meta.textContent = parts.join(' / ');
     });
     const layer = store.activeLayer;
+    blend.value = layer.blend;
+    clip.setAttribute('aria-pressed', String(layer.clip));
+    clip.disabled = doc.layers.indexOf(layer) === 0;
+    lock.setAttribute('aria-pressed', String(layer.lockAlpha));
     if (!opacityStart) opacity.value = String(Math.round(layer.opacity * 100));
     opacityOut.textContent = `${opacity.value} %`;
     paperEye.replaceChildren(icon(doc.paper.visible ? 'eye' : 'eyeOff'));
