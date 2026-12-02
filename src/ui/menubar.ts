@@ -63,6 +63,34 @@ export function createMenubar(commands: Commands): HTMLElement {
   ];
 
   const nav = h('nav', { class: 'menubar' });
+  // 狭い画面では、ツールの設定とレイヤーのパネルを、ここから引き出す
+  const drawer = (label: string, cls: string, other: string) => {
+    const button = h('button', {
+      type: 'button', 'aria-pressed': 'false', 'data-drawer': cls,
+      onclick: () => {
+        const open = document.body.classList.toggle(cls);
+        document.body.classList.remove(other);
+        syncDrawers();
+        button.blur();
+        return open;
+      },
+    }, label);
+    return button;
+  };
+  const propsToggle = drawer('ツール設定', 'drawer-props-open', 'drawer-right-open');
+  const rightToggle = drawer('レイヤー', 'drawer-right-open', 'drawer-props-open');
+  function syncDrawers() {
+    for (const b of [propsToggle, rightToggle]) {
+      b.setAttribute('aria-pressed', String(document.body.classList.contains(b.dataset.drawer!)));
+    }
+  }
+  // 引き出しの外を触ったら閉じる
+  window.addEventListener('pointerdown', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('.tool-props, .right, .drawer-toggles')) return;
+    document.body.classList.remove('drawer-props-open', 'drawer-right-open');
+    syncDrawers();
+  }, true);
   const closeAll = () => nav.querySelectorAll('details[open]').forEach((d) => d.removeAttribute('open'));
   for (const [title, items] of menus) {
     const list = h('div', { class: 'menu-list' }, ...items.map((item) => {
@@ -78,6 +106,9 @@ export function createMenubar(commands: Commands): HTMLElement {
     });
     nav.append(details);
   }
+  nav.append(h('div', { class: 'drawer-toggles' }, propsToggle, rightToggle));
+  // 引き出しをメニューバーの下に置くために、高さを CSS に渡す
+  new ResizeObserver(() => document.documentElement.style.setProperty('--menu-h', `${nav.offsetHeight}px`)).observe(nav);
   window.addEventListener('pointerdown', (e) => { if (!nav.contains(e.target as Node)) closeAll(); }, true);
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
   return nav;

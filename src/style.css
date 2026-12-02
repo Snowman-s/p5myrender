@@ -162,3 +162,17 @@ dialog.settings { max-width: 560px; max-height: 90vh; overflow-y: auto; }
 .anchor-grid [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .warning { color: #e5c07b; }
+
+/* 幅 1000px 未満: ツールの設定と右側のパネルを、引き出し式にする(SPEC §9.1) */
+.drawer-toggles { display: none; margin-left: auto; gap: 4px; }
+@media (max-width: 999px) {
+  #app { grid-template: "menu menu" auto "tools center" minmax(0, 1fr) / 44px minmax(0, 1fr); }
+  .drawer-toggles { display: flex; }
+  .tool-props, .right {
+    position: fixed; top: var(--menu-h, 30px); bottom: 0; z-index: 8;
+    box-shadow: 0 0 18px rgba(0,0,0,.5); transition: transform .15s;
+  }
+  .tool-props { left: 44px; width: 220px; transform: translateX(calc(-100% - 44px)); }
+  .right { right: 0; width: 260px; transform: translateX(calc(100% + 20px)); }
+  .drawer-props-open .tool-props, .drawer-right-open .right { transform: none; }
+}
