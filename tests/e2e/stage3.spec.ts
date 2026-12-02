@@ -403,3 +403,58 @@ test('F-COL-4 使った色の履歴: 描いた色が新しい順に並び、ク�
   }
   expect(await state(page, (s) => s.recentColors.length)).toBe(12);
 });
+
+test('F-COL-5 透明色: ペン・塗りつぶし・投げなわ塗りが、塗る代わりに消す', async ({ page }) => {
+  // 全面を赤で塗った下地
+  await page.evaluate(() => {
+    const { store } = (window as any).__app;
+    const ctx = store.activeLayer.canvas.getContext('2d');
+    ctx.fillStyle = '#ff0000';
+    ctx.fillRect(0, 0, 1920, 1080);
+    store.emit('pixels');
+  });
+  const filled = await layerHash(page);
+  await page.getByTestId('transparent-color').check();
+  expect(await state(page, (s) => s.transparent)).toBe(true);
+
+  await setSetting(page, 'pen', { size: 40, pressureSize: false });
+  await drag(page, [[300, 300], [600, 300]]);
+  expect((await pixel(page, 450, 300))[3]).toBe(0);
+  expect((await pixel(page, 450, 400))[3]).toBe(255);
+  expect(await state(page, (s) => s.recentColors.length)).toBe(0);
+  await page.keyboard.press('Control+z');
+  expect(await layerHash(page)).toBe(filled);
+
+  // 塗りつぶし: 同じ色の範囲を消す
+  await page.keyboard.press('g');
+  await page.evaluate(() => { (window as any).__app.store.fill.grow = 0; });
+  await click(page, 100, 100);
+  expect((await pixel(page, 100, 100))[3]).toBe(0);
+  expect((await pixel(page, 1800, 1000))[3]).toBe(0);
+  await page.keyboard.press('Control+z');
+
+  // 投げなわ塗り
+  await page.keyboard.press('j');
+  await drag(page, [[400, 300], [800, 300], [800, 600], [400, 600], [400, 300]], 3);
+  expect((await pixel(page, 600, 450))[3]).toBe(0);
+  expect((await pixel(page, 100, 100))[3]).toBe(255);
+  await page.keyboard.press('Control+z');
+
+  // A が消す強さになる
+  await page.keyboard.press('p');
+  await setColor(page, '#000000', 0.5);
+  await drag(page, [[300, 300], [600, 300]]);
+  const a = (await pixel(page, 450, 300))[3];
+  expect(a).toBeGreaterThan(120);
+  expect(a).toBeLessThan(135);
+
+  // 透明色を切ると、普通に塗る。スポイトで色を取ると透明色は切れる
+  await page.getByTestId('transparent-color').uncheck();
+  await setColor(page, '#0000ff');
+  await drag(page, [[300, 700], [600, 700]]);
+  expect(await pixel(page, 450, 700)).toEqual([0, 0, 255, 255]);
+  await page.getByTestId('transparent-color').check();
+  await page.keyboard.press('i');
+  await click(page, 100, 100);
+  expect(await state(page, (s) => s.transparent)).toBe(false);
+});

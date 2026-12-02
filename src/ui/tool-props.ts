@@ -108,6 +108,10 @@ export function createToolProps(): HTMLElement {
     store.emit('tool');
   }
 
+  const transparent = h('input', {
+    type: 'checkbox', 'data-testid': 'transparent-color',
+    onchange: () => { store.transparent = transparent.checked; transparent.blur(); store.emit('tool'); },
+  });
   const recent = h('div', { class: 'recent-colors', role: 'group', 'aria-label': '使った色' });
   const body = h('div', {});
   root.append(
@@ -115,6 +119,7 @@ export function createToolProps(): HTMLElement {
     wheel.el,
     h('div', { class: 'channels' }, chR.label, chG.label, chB.label, chA.label),
     h('div', { class: 'color-row' }, swatch, subSwatch, swap, hex),
+    h('label', { class: 'check' }, transparent, '透明色(描くと消える)'),
     recent,
     body,
   );
@@ -255,6 +260,7 @@ export function createToolProps(): HTMLElement {
   function update() {
     if (shownTool !== store.tool) build((shownTool = store.tool));
     sync.forEach((fn) => fn());
+    transparent.checked = store.transparent;
     wheel.set(store.color);
     const [r, g, b] = hexToRgb(store.color);
     const a = Math.round(store.alpha * 255);

@@ -135,11 +135,12 @@ export class PointerInput {
     const c = this.view.sample(p.x, p.y);
     if (!c || c[3] === 0) return;
     store.color = rgbToHex(c[0], c[1], c[2]);
+    store.transparent = false;
     store.emit('tool');
   }
 
   private paint(): Paint {
-    return { color: store.color, alpha: store.alpha, selection: store.selection };
+    return { color: store.color, alpha: store.alpha, transparent: store.transparent, selection: store.selection };
   }
 
   private fill(e: PointerEvent) {
@@ -207,14 +208,15 @@ export class PointerInput {
     const tool: StrokeToolId = tail ? 'eraser' : isStrokeTool(store.tool) ? store.tool : 'pen';
     const layer = this.paintableLayer();
     if (!layer) return false;
-    const erase = tool === 'eraser';
+    // 透明色のときは、ペンやブラシでも消す(濃さは描画色の A)
+    const erase = tool === 'eraser' || store.transparent;
     if (erase && layer.lockAlpha) {
       toast('透明ピクセルをロックしているレイヤーは消せません');
       return false;
     }
-    const label = erase ? '消しゴム' : tool === 'brush' ? 'ブラシ' : 'ペン';
+    const label = tool === 'eraser' ? '消しゴム' : tool === 'brush' ? 'ブラシ' : 'ペン';
     const settings = { ...store.settings[tool] };
-    if (!erase) settings.opacity = store.alpha;
+    if (tool !== 'eraser') settings.opacity = store.alpha;
     this.view.session = new PaintSession(layer, settings, erase, store.color, store.selection);
     const point = this.strokePoint(e);
     if (this.lastEndDoc !== store.doc) this.lastEnd = null;

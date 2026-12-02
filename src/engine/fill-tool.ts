@@ -20,6 +20,8 @@ export interface FillSettings {
 export interface Paint {
   color: string;
   alpha: number;
+  /** 透明色: 塗る代わりに消す */
+  transparent?: boolean;
   selection: Selection | null;
 }
 
@@ -42,7 +44,7 @@ export function floodFill(
   const { width, height } = layer.canvas;
   const x = Math.floor(at.x), y = Math.floor(at.y);
   if (x < 0 || y < 0 || x >= width || y >= height) return null;
-  const op = paintOperation(false, layer.lockAlpha);
+  const op = paintOperation(!!paint.transparent, layer.lockAlpha);
   if (!op) return null;
   const ref = referencePixels(layer, layers, settings.reference);
   const region = resizeRegion(floodRegion(ref.data, width, height, x, y, settings.tolerance), width, height, settings.grow);
@@ -81,6 +83,9 @@ export function fillPolygon(
   paint: Paint,
 ): HistoryEntry | null {
   if (points.length < 3) return null;
+  // 「消す」操作は全部消し、透明色で塗るときは描画色の A が消す強さになる
+  const strength = erase ? 1 : paint.alpha;
+  erase = erase || !!paint.transparent;
   const op = paintOperation(erase, layer.lockAlpha);
   if (!op) return null;
   const b = polygonBounds(points);
@@ -89,7 +94,7 @@ export function fillPolygon(
   return editRegion(erase ? '投げなわで消去' : '投げなわ塗り', layer, rect, (ctx) => {
     ctx.save();
     if (paint.selection) ctx.clip(paint.selection.path);
-    ctx.globalAlpha = erase ? 1 : paint.alpha;
+    ctx.globalAlpha = strength;
     ctx.globalCompositeOperation = op;
     ctx.fillStyle = paint.color;
     ctx.beginPath();
