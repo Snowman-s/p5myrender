@@ -17,6 +17,7 @@ export function createMenubar(commands: Commands): HTMLElement {
       null,
       ['PNG 書き出し(用紙を含める)', '', () => void commands.exportPng(true)],
       ['PNG 書き出し(用紙を含めない)', '', () => void commands.exportPng(false)],
+      ['PSD 書き出し', '', () => commands.exportPsd()],
     ]],
     ['編集', [
       ['取り消し', 'Ctrl+Z', actions.undo],

@@ -1,6 +1,7 @@
 /** メニュー・ボタン・ショートカットで共通の、画面の通知を伴う操作 */
 import type { PointerInput } from '../input/pointer';
 import { exportPng } from '../io/png';
+import { exportPsd } from '../io/psd';
 import { parseProject, serializeProject } from '../io/project';
 import type { P5Controller } from '../p5runner/controller';
 import * as actions from '../state/actions';
@@ -128,6 +129,15 @@ export class Commands {
     store.file = { name: file.name, handle };
     this.view.fit();
     toast(`${file.name} を開きました`);
+  }
+
+  exportPsd() {
+    try {
+      exportPsd(store.doc, 'p5paint.psd');
+      toast('PSD を書き出しました(ダウンロードフォルダーを確認してください)');
+    } catch (e) {
+      toast(`書き出しに失敗しました: ${e instanceof Error ? e.message : e}`, 8000);
+    }
   }
 
   async exportPng(includePaper: boolean) {
