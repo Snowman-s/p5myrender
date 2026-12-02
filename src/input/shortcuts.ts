@@ -75,6 +75,7 @@ export function installShortcuts(commands: Commands) {
       else if (e.code === 'KeyM') setTool('selectRect');
       else if (e.code === 'KeyL') setTool('selectLasso');
       else if (e.code === 'KeyX') swapColors();
+      else if (e.code === 'KeyK') setTool('move');
       else if (e.code === 'KeyH') setTool('hand');
       else if (e.key === '[') stepBrushSize(-1);
       else if (e.key === ']') stepBrushSize(1);

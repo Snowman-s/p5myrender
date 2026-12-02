@@ -324,3 +324,54 @@ test('サイズのプリセットとツール切り替えのショートカッ�
     expect(await state(page, (s) => s.tool)).toBe(tool);
   }
 });
+
+test('レイヤー移動: ドラッグ中はずらして表示し、離すと確定し、取り消せる', async ({ page }) => {
+  await setSetting(page, 'pen', { size: 40, pressureSize: false });
+  await click(page, 300, 300);
+  const drawn = await layerHash(page);
+  await page.keyboard.press('k');
+
+  const a = await at(page, 100, 100);
+  const b = await at(page, 400, 250);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  // ドラッグ中は、レイヤーの画素はそのままで、合成だけがずれる
+  expect(await layerHash(page)).toBe(drawn);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const shown = await page.evaluate(([x, y]) => {
+    const c = document.querySelector<HTMLCanvasElement>('.view-canvas')!;
+    const r = c.getBoundingClientRect();
+    const dpr = c.width / r.width;
+    return Array.from(c.getContext('2d')!.getImageData(Math.round((x - r.left) * dpr), Math.round((y - r.top) * dpr), 1, 1).data);
+  }, [(await at(page, 600, 450)).x, (await at(page, 600, 450)).y]);
+  expect(shown.slice(0, 3)).toEqual([0, 0, 0]);
+  await page.mouse.up();
+
+  expect(await pixel(page, 600, 450)).toEqual([0, 0, 0, 255]);
+  expect((await pixel(page, 300, 300))[3]).toBe(0);
+  await page.keyboard.press('Control+z');
+  expect(await layerHash(page)).toBe(drawn);
+  await page.keyboard.press('Control+y');
+  expect(await pixel(page, 600, 450)).toEqual([0, 0, 0, 255]);
+});
+
+test('レイヤー移動: はみ出した部分は失われ、p5 レイヤーは動かせない', async ({ page }) => {
+  await setSetting(page, 'pen', { size: 40, pressureSize: false });
+  await click(page, 100, 100);
+  await page.keyboard.press('k');
+  await drag(page, [[500, 500], [-100 + 500, 500]], 4);
+  expect((await pixel(page, 100, 100))[3]).toBe(0);
+  expect((await pixel(page, 0, 100))[3]).toBe(255);
+  await drag(page, [[500, 500], [300, 500]], 4);
+  // 2 回目の移動で全部はみ出す。取り消すと 1 回目の移動後に戻る
+  expect((await pixel(page, 0, 100))[3]).toBe(0);
+  await page.keyboard.press('Control+z');
+  expect((await pixel(page, 0, 100))[3]).toBe(255);
+
+  await page.getByRole('button', { name: '新規 p5 レイヤー' }).click();
+  const before = await layerHash(page);
+  await drag(page, [[500, 500], [700, 500]], 4);
+  expect(await layerHash(page)).toBe(before);
+  await expect(page.locator('.toast')).toContainText('p5 レイヤー');
+});

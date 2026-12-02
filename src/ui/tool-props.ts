@@ -16,6 +16,7 @@ const TOOLS: { id: ToolId; title: string }[] = [
   { id: 'eyedropper', title: 'スポイト (I / Alt)' },
   { id: 'selectRect', title: '矩形選択 (M)' },
   { id: 'selectLasso', title: '投げなわ選択 (L)' },
+  { id: 'move', title: 'レイヤー移動 (K)' },
   { id: 'hand', title: '手のひら (H / Space)' },
 ];
 
@@ -166,6 +167,13 @@ export function createToolProps(): HTMLElement {
       body.append(
         h('h2', {}, 'スポイト'),
         h('p', { class: 'hint' }, '表示中の合成結果から色を取ります。ドラッグしながら選べます。どのツールでも Alt を押している間は一時的にスポイトになります。'),
+      );
+      return;
+    }
+    if (tool === 'move') {
+      body.append(
+        h('h2', {}, 'レイヤー移動'),
+        h('p', { class: 'hint' }, '編集中のレイヤー全体をドラッグでずらします(整数 px)。はみ出した部分は失われます。'),
       );
       return;
     }

@@ -1,5 +1,6 @@
 /** ペン・マウス・ホイールの入力(SPEC §6.5) */
 import { floodFill, fillPolygon, type Paint } from '../engine/fill-tool';
+import { MoveSession } from '../engine/move-session';
 import { PaintSession } from '../engine/paint-session';
 import { Stabilizer } from '../engine/stabilizer';
 import { screenToDoc, type Point } from '../engine/view';
@@ -16,6 +17,7 @@ type Drag =
   | { mode: 'stroke'; label: string }
   | { mode: 'line'; label: string; press: StrokePoint; pressScreen: Point; from: Point | null; end: Point; pressure: number }
   | { mode: 'pick' }
+  | { mode: 'move'; start: Point; session: MoveSession }
   | { mode: 'shape'; shape: 'rect' | 'lasso'; purpose: 'select' | 'fill'; start: Point; points: Point[] }
   | { mode: 'pan'; last: Point }
   | { mode: 'rotate'; startAngle: number; startRotation: number };
@@ -52,6 +54,11 @@ export class PointerInput {
     return this.drag !== null;
   }
 
+  /** 線を描いている間だけ使う */
+  private get paintSession() {
+    return this.view.session as PaintSession;
+  }
+
   private screen(e: MouseEvent): Point {
     const r = this.view.canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -86,6 +93,12 @@ export class PointerInput {
       // Alt を押している間は、どのツールでも一時的にスポイトになる
       this.drag = { mode: 'pick' };
       this.pick(e);
+    } else if (store.tool === 'move') {
+      const layer = this.paintableLayer();
+      if (!layer) return;
+      const session = new MoveSession(layer);
+      this.view.session = session;
+      this.drag = { mode: 'move', start: this.docPoint(e), session };
     } else if (store.tool === 'fill') {
       this.fill(e);
       return;
@@ -215,7 +228,7 @@ export class PointerInput {
       this.drag = { mode: 'stroke', label };
       this.stabilizer = new Stabilizer(settings.stabilizer);
       const first = this.stabilizer.add(point);
-      this.view.session.add([first]);
+      this.paintSession.add([first]);
       this.lastEnd = first;
       this.lastEndDoc = store.doc;
       this.view.invalidate();
@@ -231,7 +244,7 @@ export class PointerInput {
     drag.pressure = Math.max(drag.pressure, e.type === 'pointerup' ? 0 : point.pressure);
     const from = dragged ? drag.press : drag.from ?? drag.press;
     drag.end = dragged ? point : drag.press;
-    this.view.session!.setLine(
+    this.paintSession.setLine(
       { x: from.x, y: from.y, pressure: drag.pressure },
       { x: drag.end.x, y: drag.end.y, pressure: drag.pressure },
     );
@@ -257,12 +270,16 @@ export class PointerInput {
       this.updateLine(drag, e);
     } else if (drag.mode === 'pick') {
       this.pick(e);
+    } else if (drag.mode === 'move') {
+      const p = this.docPoint(e);
+      drag.session.setOffset(p.x - drag.start.x, p.y - drag.start.y);
+      this.view.invalidate();
     } else if (drag.mode === 'shape') {
       this.moveShape(drag, e);
     } else {
       const events = e.getCoalescedEvents?.() ?? [];
       const points = (events.length ? events : [e]).map((ev) => this.stabilizer!.add(this.strokePoint(ev)));
-      this.view.session!.add(points);
+      this.paintSession.add(points);
       this.lastEnd = points[points.length - 1];
       this.view.invalidate();
     }
@@ -273,8 +290,17 @@ export class PointerInput {
     if (!drag || e.pointerId !== this.pointerId) return;
     this.drag = null;
     if (drag.mode === 'shape') this.finishShape(drag);
+    if (drag.mode === 'move') {
+      const entry = drag.session.commit();
+      this.view.endSession();
+      if (entry) {
+        record(entry);
+        store.emit('pixels');
+      }
+      return;
+    }
     if (drag.mode !== 'stroke' && drag.mode !== 'line') return;
-    const session = this.view.session!;
+    const session = this.paintSession;
     if (drag.mode === 'stroke') {
       // 補正で遅れている分を、ペンの位置まで追いつかせる
       const tail = this.stabilizer!.finish();

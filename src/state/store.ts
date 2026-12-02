@@ -7,7 +7,7 @@ import { History } from './history';
 import type { Selection } from './selection';
 
 export type ToolId =
-  | 'pen' | 'brush' | 'eraser' | 'fill' | 'lasso' | 'eyedropper' | 'selectRect' | 'selectLasso' | 'hand';
+  | 'pen' | 'brush' | 'eraser' | 'fill' | 'lasso' | 'eyedropper' | 'selectRect' | 'selectLasso' | 'move' | 'hand';
 
 /** サイズや筆圧の設定を持つ、線を描くツール */
 export type StrokeToolId = 'pen' | 'brush' | 'eraser';

@@ -1,6 +1,6 @@
 /** 描画領域。合成と画面表示の描き直しを requestAnimationFrame でまとめる(SPEC §6.3) */
 import { composite, drawLayers, groupStart } from '../engine/compositor';
-import type { PaintSession } from '../engine/paint-session';
+import type { LayerPreview } from '../engine/move-session';
 import { centerView, fitView, flipAt, rotateAt, viewMatrix, zoomAt, type Point } from '../engine/view';
 import { context2d, makeCanvas, type Layer } from '../state/layer';
 import { isStrokeTool, store } from '../state/store';
@@ -10,7 +10,7 @@ export class CanvasView {
   readonly el = h('div', { class: 'canvas-area' });
   readonly canvas = h('canvas', { class: 'view-canvas', 'data-testid': 'view' });
   /** 描画中の線 */
-  session: PaintSession | null = null;
+  session: LayerPreview | null = null;
   /** カーソルの画面上の位置 */
   cursor: Point | null = null;
   /** ドラッグ中の選択範囲や投げなわの軌跡(ドキュメント座標) */
