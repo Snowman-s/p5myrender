@@ -1,4 +1,5 @@
 import { MAX_SIDE } from '../state/document';
+import { clampTimeout, prefs, savePrefs, TIMEOUT_RANGE } from '../state/prefs';
 import { store } from '../state/store';
 import type { Commands } from './commands';
 import { h } from './dom';
@@ -67,8 +68,38 @@ export function newDocumentDialog(commands: Commands) {
   check();
 }
 
+export function settingsDialog() {
+  const timeout = h('input', {
+    type: 'number', name: 'timeout', min: TIMEOUT_RANGE.min, max: TIMEOUT_RANGE.max, step: 1,
+    value: prefs.p5TimeoutSec, required: true, 'aria-label': 'p5 の時間切れ(秒)',
+  });
+  const form = h('form', {
+    onsubmit: (e: Event) => {
+      e.preventDefault();
+      prefs.p5TimeoutSec = clampTimeout(Number(timeout.value));
+      savePrefs();
+      dialog.close();
+    },
+  },
+    h('h2', {}, '設定'),
+    h('label', {}, 'p5 の時間切れ(秒)', timeout),
+    h('p', { class: 'hint' }, `p5 の実行がこの秒数で終わらないと、時間切れにします(${TIMEOUT_RANGE.min}〜${TIMEOUT_RANGE.max})。重いスケッチは長くしてください。`),
+    h('div', { class: 'dialog-buttons' },
+      h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'),
+      h('button', { type: 'submit', class: 'primary' }, 'OK'),
+    ),
+  );
+  const dialog = openDialog(form);
+}
+
 const HELP: [string, string][] = [
-  ['P / E / H', 'ペン / 消しゴム / 手のひら'],
+  ['P / B / E', 'ペン / ブラシ / 消しゴム'],
+  ['G / J / I(Alt)', '塗りつぶし / 投げなわ塗り / スポイト(Alt を押している間も一時的に)'],
+  ['M / L', '矩形選択 / 投げなわ選択'],
+  ['K / H', 'レイヤー移動 / 手のひら'],
+  ['X', 'メイン色とサブ色の入れ替え'],
+  ['Ctrl+A / Ctrl+D', '全選択 / 選択解除'],
+  ['Ctrl+C / Ctrl+X / Ctrl+V', '合成画像のコピー / 選択範囲の切り取り / 画像の貼り付け'],
   ['[ / ]', 'ブラシサイズ'],
   ['Shift+クリック / ドラッグ', '直線'],
   ['Space+ドラッグ、中ボタン', 'スクロール'],
@@ -77,7 +108,7 @@ const HELP: [string, string][] = [
   ['Ctrl+0 / Ctrl+Alt+0', '全体表示 / 100% 表示'],
   ['Ctrl+Z / Ctrl+Y', '取り消し / やり直し'],
   ['Ctrl+Shift+N', '新規ラスターレイヤー(ブラウザ版では効きません)'],
-  ['Delete', 'レイヤーの消去'],
+  ['Delete', 'レイヤー(選択範囲があればその中)の消去'],
   ['Ctrl+S / Ctrl+Shift+S / Ctrl+O', '保存 / 名前を付けて保存 / 開く'],
   ['Ctrl+Enter', 'p5 を実行'],
   ['Esc', 'エディタから抜ける'],

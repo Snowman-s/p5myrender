@@ -1,7 +1,7 @@
 import * as actions from '../state/actions';
 import { store } from '../state/store';
 import type { Commands } from './commands';
-import { helpDialog, newDocumentDialog } from './dialogs';
+import { helpDialog, newDocumentDialog, settingsDialog } from './dialogs';
 import { h } from './dom';
 import { getTheme, setTheme } from './theme';
 
@@ -30,6 +30,8 @@ export function createMenubar(commands: Commands): HTMLElement {
       ['画像を貼り付け', 'Ctrl+V', () => void commands.pasteFromClipboard()],
       null,
       ['レイヤーの消去', 'Del', () => commands.clearLayer()],
+      null,
+      ['設定…', '', settingsDialog],
     ]],
     ['レイヤー', [
       ['新規ラスターレイヤー', 'Ctrl+Shift+N', actions.addRasterLayer],

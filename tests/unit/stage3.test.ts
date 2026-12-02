@@ -138,3 +138,13 @@ describe('選択範囲と透明ロック', () => {
     expect(paintOperation(true, true)).toBeNull();
   });
 });
+
+describe('設定', () => {
+  it('p5 の時間切れ秒数は範囲に収める', async () => {
+    const { clampTimeout } = await import('../../src/state/prefs');
+    expect(clampTimeout(0)).toBe(1);
+    expect(clampTimeout(9999)).toBe(600);
+    expect(clampTimeout(7.6)).toBe(8);
+    expect(clampTimeout(Number.NaN)).toBe(15);
+  });
+});

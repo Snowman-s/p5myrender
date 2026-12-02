@@ -2,6 +2,7 @@
 import { composite } from '../engine/compositor';
 import { addP5Layer, applyP5Result, randomSeedValue } from '../state/actions';
 import { context2d, makeCanvas, runKey, type Layer } from '../state/layer';
+import { prefs } from '../state/prefs';
 import { store } from '../state/store';
 import type { LogLevel } from './protocol';
 import { runSketch, type RunError, type RunHandle } from './runner';
@@ -74,6 +75,7 @@ export class P5Controller {
     const handle = runSketch({
       code,
       seed,
+      doneTimeoutMs: prefs.p5TimeoutSec * 1000,
       docW: doc.width,
       docH: doc.height,
       getBelow: () => {
