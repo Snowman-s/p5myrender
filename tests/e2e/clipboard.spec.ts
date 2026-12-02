@@ -167,3 +167,55 @@ test('ファイル以外のドラッグ(レイヤーの並べ替えなど)には
   });
   expect(prevented).toBe(false);
 });
+
+const clipboardInfo = (page: Page, probes: [number, number][]) =>
+  page.evaluate(async (points) => {
+    const [item] = await navigator.clipboard.read();
+    const bitmap = await createImageBitmap(await item.getType('image/png'));
+    const c = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    return { size: [bitmap.width, bitmap.height], probes: points.map(([x, y]) => Array.from(ctx.getImageData(x, y, 1, 1).data)) };
+  }, probes);
+
+/** 赤い矩形を描いたレイヤーに、それより小さい範囲を選ぶ */
+async function redBlockWithSelection(page: Page) {
+  await page.evaluate(() => {
+    const { store } = (window as any).__app;
+    const ctx = store.activeLayer.canvas.getContext('2d');
+    ctx.fillStyle = '#ff0000';
+    ctx.fillRect(100, 100, 200, 200);
+    store.emit('pixels');
+    const pts = [[150, 150], [250, 150], [250, 250], [150, 250]].map(([x, y]) => ({ x, y }));
+    store.selection = { points: pts, bounds: { x0: 150, y0: 150, x1: 250, y1: 250 }, get path() { const p = new Path2D(); pts.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); p.closePath(); return p; } };
+  });
+}
+
+test('選択範囲があるときのコピーは、範囲だけをコピーする', async ({ page }) => {
+  await redBlockWithSelection(page);
+  await page.keyboard.press('Control+c');
+  await expect(page.locator('.toast')).toContainText('選択範囲');
+  const info = await clipboardInfo(page, [[50, 50], [0, 0]]);
+  expect(info.size).toEqual([100, 100]);
+  expect(info.probes).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]]);
+  // 元のレイヤーは変わらない
+  expect(await pixel(page, 120, 120)).toEqual([255, 0, 0, 255]);
+});
+
+test('切り取り: 選択範囲の画素をクリップボードに入れてレイヤーから消し、取り消せる', async ({ page }) => {
+  await redBlockWithSelection(page);
+  await page.keyboard.press('Control+x');
+  await expect(page.locator('.toast')).toContainText('切り取りました');
+  expect(await pixel(page, 200, 200)).toEqual([0, 0, 0, 0]);
+  expect(await pixel(page, 120, 120)).toEqual([255, 0, 0, 255]);
+  const info = await clipboardInfo(page, [[10, 10]]);
+  expect(info.size).toEqual([100, 100]);
+  expect(info.probes).toEqual([[255, 0, 0, 255]]);
+  await page.keyboard.press('Control+z');
+  expect(await pixel(page, 200, 200)).toEqual([255, 0, 0, 255]);
+});
+
+test('選択範囲が無いときは切り取らず通知する', async ({ page }) => {
+  await page.keyboard.press('Control+x');
+  await expect(page.locator('.toast')).toContainText('選択範囲がありません');
+});

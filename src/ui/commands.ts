@@ -1,5 +1,6 @@
 /** メニュー・ボタン・ショートカットで共通の、画面の通知を伴う操作 */
 import type { PointerInput } from '../input/pointer';
+import { cropToSelection } from '../engine/crop';
 import { canvasToPng, exportPng, renderDocument } from '../io/png';
 import { exportPsd } from '../io/psd';
 import { parsePsd } from '../io/psd-import';
@@ -135,9 +136,11 @@ export class Commands {
   /** 表示中の合成画像(用紙を含む)を PNG でクリップボードにコピーする。クリスタで Ctrl+V すると新規レイヤーになる */
   async copyImage() {
     try {
-      const blob = await canvasToPng(renderDocument(store.doc, true));
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-      toast('合成画像をクリップボードにコピーしました');
+      let image = renderDocument(store.doc, true);
+      // 選択範囲があれば、その形に切り抜いたものをコピーする
+      if (store.selection) image = cropToSelection(image, store.selection) ?? image;
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvasToPng(image) })]);
+      toast(store.selection ? '選択範囲の合成画像をクリップボードにコピーしました' : '合成画像をクリップボードにコピーしました');
     } catch (e) {
       toast(`コピーに失敗しました: ${e instanceof Error ? e.message : e}`, 8000);
     }
@@ -146,6 +149,23 @@ export class Commands {
   async runAllP5() {
     const count = await this.p5.runAll();
     if (count === 0) toast('p5 レイヤーがありません');
+  }
+
+  /** 選択範囲の、編集中のレイヤーの画素をクリップボードに入れて、レイヤーから消す */
+  async cutSelection() {
+    const layer = store.activeLayer;
+    if (!store.selection) return void toast('選択範囲がありません');
+    if (layer.kind !== 'raster') return void toast('p5 レイヤーからは切り取れません。ラスタライズしてください');
+    if (layer.lockAlpha) return void toast('透明ピクセルをロックしているレイヤーは消せません');
+    try {
+      const image = cropToSelection(layer.canvas, store.selection);
+      if (!image) return;
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvasToPng(image) })]);
+      actions.clearLayer();
+      toast('選択範囲を切り取りました');
+    } catch (e) {
+      toast(`切り取りに失敗しました: ${e instanceof Error ? e.message : e}`, 8000);
+    }
   }
 
   /** 画像を新規レイヤーとして貼り付ける */
