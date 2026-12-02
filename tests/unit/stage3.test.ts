@@ -148,3 +148,49 @@ describe('設定', () => {
     expect(clampTimeout(Number.NaN)).toBe(15);
   });
 });
+
+describe('ショートカットの割り当て', async () => {
+  const k = await import('../../src/input/keymap');
+  const ev = (o: Partial<Record<string, unknown>>) => ({ code: '', key: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...o }) as Parameters<typeof k.bindingOf>[0];
+
+  it('文字は物理キー、記号は押したキーで表し、修飾キーだけと Alt は対象外', () => {
+    expect(k.bindingOf(ev({ code: 'KeyP', key: 'p' }))).toBe('KeyP');
+    expect(k.bindingOf(ev({ code: 'KeyP', key: 'ぷ' }))).toBe('KeyP');
+    expect(k.bindingOf(ev({ code: 'KeyN', key: 'N', ctrlKey: true, shiftKey: true }))).toBe('Ctrl+Shift+KeyN');
+    expect(k.bindingOf(ev({ code: 'BracketRight', key: ']' }))).toBe(']');
+    expect(k.bindingOf(ev({ code: 'Delete', key: 'Delete' }))).toBe('Delete');
+    expect(k.bindingOf(ev({ code: 'ControlLeft', key: 'Control', ctrlKey: true }))).toBeNull();
+    expect(k.bindingOf(ev({ code: 'KeyP', key: 'p', altKey: true }))).toBeNull();
+  });
+
+  it('画面に出す表記は読みやすくする', () => {
+    expect(k.formatBinding('Ctrl+Shift+KeyN')).toBe('Ctrl+Shift+N');
+    expect(k.formatBinding('Digit5')).toBe('5');
+    expect(k.formatBinding(' ')).toBe('Space');
+  });
+
+  it('既定の割り当ては重ならない', () => {
+    expect(new Set(k.ACTIONS.map((a) => a.default)).size).toBe(k.ACTIONS.length);
+    expect(k.ACTIONS.some((a) => k.isReserved(a.default))).toBe(false);
+  });
+
+  it('変更した割り当てが引け、元のキーは使えなくなる', () => {
+    const o = k.withBinding({}, 'tool.pen', 'KeyQ');
+    const map = k.resolveBindings(o);
+    expect(map.get('KeyQ')).toBe('tool.pen');
+    expect(map.has('KeyP')).toBe(false);
+    // 既定に戻すと、指定そのものが消える
+    expect(k.withBinding(o, 'tool.pen', 'KeyP')).toEqual({});
+  });
+
+  it('ほかの操作が使っているキーは重複として見つかる。自分の今のキーは重複ではない', () => {
+    expect(k.findConflict({}, 'tool.pen', 'KeyB')?.id).toBe('tool.brush');
+    expect(k.findConflict({}, 'tool.pen', 'KeyP')).toBeNull();
+    expect(k.findConflict({ 'tool.brush': 'KeyQ' }, 'tool.pen', 'KeyB')).toBeNull();
+  });
+
+  it('やり直しの別名(Ctrl+Shift+Z)は、ほかの操作が使っていないときだけ効く', () => {
+    expect(k.resolveBindings({}).get('Ctrl+Shift+KeyZ')).toBe('edit.redo');
+    expect(k.resolveBindings({ 'tool.pen': 'Ctrl+Shift+KeyZ' }).get('Ctrl+Shift+KeyZ')).toBe('tool.pen');
+  });
+});

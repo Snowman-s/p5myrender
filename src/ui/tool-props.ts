@@ -1,12 +1,15 @@
 /** ツール一覧と、ツールの設定・描画色 */
 import type { PaintSettings } from '../engine/paint-session';
 import { formatColor, hexToRgb, parseColor, rgbToHex } from '../state/color';
+import { bindingFor, formatBinding } from '../input/keymap';
+import { prefs } from '../state/prefs';
 import { isStrokeTool, store, type ToolId } from '../state/store';
 import { createColorWheel } from './color-wheel';
 import { h, iconButton } from './dom';
 
 const MAX_SIZE = 1000;
 
+/** ツール名と、ショートカット以外の補足。キーは割り当てから引く */
 const TOOLS: { id: ToolId; title: string }[] = [
   { id: 'pen', title: 'ペン (P)' },
   { id: 'brush', title: 'ブラシ (B)' },
@@ -45,7 +48,16 @@ export function stepBrushSize(direction: 1 | -1) {
 
 export function createToolbar(): HTMLElement {
   const buttons = TOOLS.map((t) => iconButton(t.id, t.title, () => setTool(t.id), { 'data-tool': t.id }));
-  const update = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === store.tool)));
+  const update = () => buttons.forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.tool === store.tool));
+    // キーを変更できるので、ツールチップは今の割り当てから作る
+    const t = TOOLS.find((x) => x.id === b.dataset.tool)!;
+    const key = formatBinding(bindingFor(`tool.${t.id}`, prefs.shortcuts));
+    const extra = t.id === 'eyedropper' ? ' / Alt' : t.id === 'hand' ? ' / Space' : '';
+    const title = `${t.title.replace(/ \(.*\)$/, '')} (${key}${extra})`;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+  });
   store.on('tool', update);
   update();
   return h('nav', { class: 'toolbar', 'aria-label': 'ツール' }, ...buttons);

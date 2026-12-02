@@ -3,6 +3,8 @@ import { addRasterLayer, redo, selectAll, setSelection, undo } from '../state/ac
 import { store } from '../state/store';
 import type { Commands } from '../ui/commands';
 import { setTool, stepBrushSize, swapColors } from '../ui/tool-props';
+import { prefs } from '../state/prefs';
+import { ACTIONS, bindingOf, resolveBindings } from './keymap';
 import { keys } from './modifiers';
 
 /** 文字を打ち込む場所にいる間は、ショートカットを効かせない */
@@ -15,6 +17,31 @@ function isTyping(target: EventTarget | null): boolean {
 
 export function installShortcuts(commands: Commands) {
   const { view, pointer, p5 } = commands;
+
+  /** 操作の ID ごとの処理 */
+  const run: Record<string, () => void | false> = {
+    'tool.pen': () => setTool('pen'),
+    'tool.brush': () => setTool('brush'),
+    'tool.eraser': () => setTool('eraser'),
+    'tool.fill': () => setTool('fill'),
+    'tool.lasso': () => setTool('lasso'),
+    'tool.eyedropper': () => setTool('eyedropper'),
+    'tool.selectRect': () => setTool('selectRect'),
+    'tool.selectLasso': () => setTool('selectLasso'),
+    'tool.move': () => setTool('move'),
+    'tool.hand': () => setTool('hand'),
+    'color.swap': swapColors,
+    'size.down': () => stepBrushSize(-1),
+    'size.up': () => stepBrushSize(1),
+    'edit.undo': undo,
+    'edit.redo': redo,
+    'edit.copy': () => (window.getSelection()?.toString() ? false : void commands.copyImage()),
+    'edit.cut': () => void commands.cutSelection(),
+    'layer.new': addRasterLayer,
+    'layer.clear': () => commands.clearLayer(),
+    'select.all': selectAll,
+    'select.none': () => setSelection(null, '選択解除'),
+  };
 
   window.addEventListener('keydown', (e) => {
     keys.shift = e.shiftKey;
@@ -50,43 +77,18 @@ export function installShortcuts(commands: Commands) {
       return;
     }
 
-    let handled = true;
+    // 拡大縮小は固定。日本語配列では「+」が Shift+「;」になる
     if (ctrl) {
-      // 日本語配列では「+」が Shift+「;」になる
-      if (['+', '=', ';'].includes(e.key)) view.zoomBy(1.25);
-      else if (e.key === '-') view.zoomBy(1 / 1.25);
-      else if (e.code === 'Digit0' && e.altKey) view.actualSize();
-      else if (e.code === 'Digit0') view.fit();
-      else if (pointer.busy) handled = false;
-      else if (e.code === 'KeyZ') e.shiftKey ? redo() : undo();
-      else if (e.code === 'KeyY') redo();
-      else if (e.code === 'KeyN' && e.shiftKey) addRasterLayer();
-      else if (e.code === 'KeyC' && !window.getSelection()?.toString()) void commands.copyImage();
-      else if (e.code === 'KeyX') void commands.cutSelection();
-      else if (e.code === 'KeyA') selectAll();
-      else if (e.code === 'KeyD') setSelection(null, '選択解除');
-      else handled = false;
-    } else if (!e.altKey) {
-      // IME が有効でも効くように、文字キーは物理キーで判定する
-      if (e.code === 'KeyP') setTool('pen');
-      else if (e.code === 'KeyB') setTool('brush');
-      else if (e.code === 'KeyE') setTool('eraser');
-      else if (e.code === 'KeyG') setTool('fill');
-      else if (e.code === 'KeyJ') setTool('lasso');
-      else if (e.code === 'KeyI') setTool('eyedropper');
-      else if (e.code === 'KeyM') setTool('selectRect');
-      else if (e.code === 'KeyL') setTool('selectLasso');
-      else if (e.code === 'KeyX') swapColors();
-      else if (e.code === 'KeyK') setTool('move');
-      else if (e.code === 'KeyH') setTool('hand');
-      else if (e.key === '[') stepBrushSize(-1);
-      else if (e.key === ']') stepBrushSize(1);
-      else if (e.key === 'Delete' && !pointer.busy) commands.clearLayer();
-      else handled = false;
-    } else {
-      handled = false;
+      if (['+', '=', ';'].includes(e.key)) return void (e.preventDefault(), view.zoomBy(1.25));
+      if (e.key === '-') return void (e.preventDefault(), view.zoomBy(1 / 1.25));
+      if (e.code === 'Digit0') return void (e.preventDefault(), e.altKey ? view.actualSize() : view.fit());
     }
-    if (handled) e.preventDefault();
+    const binding = bindingOf(e);
+    const id = binding ? resolveBindings(prefs.shortcuts).get(binding) : undefined;
+    if (!id) return;
+    if (ACTIONS.find((a) => a.id === id)?.editing && pointer.busy) return;
+    // false を返す操作は、ブラウザの既定の動作に任せる(文字を選択している間のコピーなど)
+    if (run[id]() !== false) e.preventDefault();
   });
 
   // 貼り付け。文字を打ち込む場所では奪わない

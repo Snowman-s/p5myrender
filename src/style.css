@@ -150,5 +150,11 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 dialog::backdrop { background: rgba(0,0,0,.55); }
 dialog form label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
 dialog th { text-align: left; font-weight: 600; padding-right: 16px; white-space: nowrap; }
+dialog.settings { max-width: 560px; max-height: 90vh; overflow-y: auto; }
+.shortcuts { width: 100%; border-collapse: collapse; margin: 4px 0; }
+.shortcuts th { font-weight: 400; padding: 1px 12px 1px 0; }
+.shortcuts td { text-align: right; }
+.shortcuts button { min-width: 130px; }
+.shortcuts button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .warning { color: #e5c07b; }

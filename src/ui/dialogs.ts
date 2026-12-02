@@ -1,4 +1,5 @@
 import { MAX_SIDE } from '../state/document';
+import { ACTIONS, bindingFor, bindingOf, findConflict, formatBinding, isReserved, withBinding } from '../input/keymap';
 import { clampTimeout, prefs, savePrefs, TIMEOUT_RANGE } from '../state/prefs';
 import { store } from '../state/store';
 import type { Commands } from './commands';
@@ -68,6 +69,63 @@ export function newDocumentDialog(commands: Commands) {
   check();
 }
 
+/** 操作ごとのキーの一覧。ボタンを押してから、割り当てたいキーを押す。変更はすぐに反映する */
+function shortcutSection(): HTMLElement {
+  const table = h('table', { class: 'shortcuts' });
+  const message = h('p', { class: 'warning', role: 'status' });
+  let capturing: string | null = null;
+
+  const render = () => {
+    table.replaceChildren(...ACTIONS.map((a) => h('tr', {},
+      h('th', {}, a.label),
+      h('td', {}, h('button', {
+        type: 'button', 'data-action': a.id, 'aria-pressed': String(capturing === a.id),
+        onclick: () => { capturing = a.id; message.textContent = ''; render(); table.querySelector<HTMLElement>(`[data-action="${a.id}"]`)?.focus(); },
+      }, capturing === a.id ? 'キーを押してください…' : formatBinding(bindingFor(a.id, prefs.shortcuts)))),
+    )));
+  };
+
+  const root = h('section', {},
+    h('h2', {}, 'ショートカット'),
+    h('p', { class: 'hint' }, '変更したい操作のボタンを押してから、割り当てるキーを押します(Esc でやめる)。変更はすぐに反映されます。'),
+    table, message,
+    h('button', {
+      type: 'button', 'data-testid': 'reset-shortcuts',
+      onclick: () => { prefs.shortcuts = {}; savePrefs(); capturing = null; message.textContent = ''; render(); store.emit('tool'); },
+    }, 'ショートカットを既定に戻す'),
+  );
+  root.addEventListener('keydown', (e) => {
+    if (!capturing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') { capturing = null; render(); return; }
+    const binding = bindingOf(e);
+    if (!binding) {
+      if (e.altKey && !['Alt', 'Control', 'Shift', 'Meta'].includes(e.key)) message.textContent = 'Alt を含むキーは使えません(Alt はスポイトに使います)';
+      return;
+    }
+    const conflict = findConflict(prefs.shortcuts, capturing, binding);
+    if (isReserved(binding)) {
+      message.textContent = `${formatBinding(binding)} は、保存・貼り付け・拡大縮小などに使われているので割り当てられません`;
+      return;
+    }
+    if (conflict) {
+      message.textContent = `${formatBinding(binding)} は「${conflict.label}」に使われています。先にそちらを変えてください`;
+      return;
+    }
+    const id = capturing;
+    prefs.shortcuts = withBinding(prefs.shortcuts, id, binding);
+    savePrefs();
+    capturing = null;
+    message.textContent = '';
+    render();
+    store.emit('tool');
+    table.querySelector<HTMLElement>(`[data-action="${id}"]`)?.focus();
+  });
+  render();
+  return root;
+}
+
 export function settingsDialog() {
   const timeout = h('input', {
     type: 'number', name: 'timeout', min: TIMEOUT_RANGE.min, max: TIMEOUT_RANGE.max, step: 1,
@@ -84,12 +142,14 @@ export function settingsDialog() {
     h('h2', {}, '設定'),
     h('label', {}, 'p5 の時間切れ(秒)', timeout),
     h('p', { class: 'hint' }, `p5 の実行がこの秒数で終わらないと、時間切れにします(${TIMEOUT_RANGE.min}〜${TIMEOUT_RANGE.max})。重いスケッチは長くしてください。`),
+    shortcutSection(),
     h('div', { class: 'dialog-buttons' },
       h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'),
       h('button', { type: 'submit', class: 'primary' }, 'OK'),
     ),
   );
   const dialog = openDialog(form);
+  dialog.classList.add('settings');
 }
 
 const HELP: [string, string][] = [
@@ -115,9 +175,11 @@ const HELP: [string, string][] = [
 ];
 
 export function helpDialog() {
+  // ショートカットは変更できるので、一覧は既定の割り当てを示す
   const dialog = openDialog(
     h('h2', {}, 'ヘルプ'),
     h('table', {}, ...HELP.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))),
+    h('p', { class: 'hint' }, 'ここに載せているキーは既定です。編集 > 設定… で変更できます。'),
     h('p', { class: 'warning' }, 'while(true) のような止まらないコードは時間切れになります。環境によっては画面ごと固まることがあります。Ctrl+S で .p5paint として保存できます。'),
     h('div', { class: 'dialog-buttons' }, h('button', { type: 'button', class: 'primary', onclick: () => dialog.close() }, '閉じる')),
   );

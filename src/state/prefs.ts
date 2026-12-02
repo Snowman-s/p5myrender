@@ -5,10 +5,12 @@ const KEY = 'p5paint.prefs';
 export interface Prefs {
   /** p5 の実行が終わるまで待つ秒数。過ぎると時間切れにする */
   p5TimeoutSec: number;
+  /** 変更したショートカット(操作の ID → キー)。既定のままのものは含まない */
+  shortcuts: Record<string, string>;
 }
 
 export const TIMEOUT_RANGE = { min: 1, max: 600 };
-const DEFAULTS: Prefs = { p5TimeoutSec: 15 };
+const DEFAULTS: Prefs = { p5TimeoutSec: 15, shortcuts: {} };
 
 export const clampTimeout = (v: number) =>
   Number.isFinite(v) ? Math.min(TIMEOUT_RANGE.max, Math.max(TIMEOUT_RANGE.min, Math.round(v))) : DEFAULTS.p5TimeoutSec;
@@ -16,9 +18,13 @@ export const clampTimeout = (v: number) =>
 function load(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { p5TimeoutSec: clampTimeout(Number(raw.p5TimeoutSec ?? DEFAULTS.p5TimeoutSec)) };
+    const shortcuts: Record<string, string> = {};
+    for (const [id, binding] of Object.entries(raw.shortcuts ?? {})) {
+      if (typeof binding === 'string' && binding) shortcuts[id] = binding;
+    }
+    return { p5TimeoutSec: clampTimeout(Number(raw.p5TimeoutSec ?? DEFAULTS.p5TimeoutSec)), shortcuts };
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, shortcuts: {} };
   }
 }
 
