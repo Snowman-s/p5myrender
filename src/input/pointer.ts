@@ -3,7 +3,7 @@ import { floodFill, fillPolygon, type Paint } from '../engine/fill-tool';
 import { MoveSession } from '../engine/move-session';
 import { PaintSession } from '../engine/paint-session';
 import { Stabilizer } from '../engine/stabilizer';
-import { screenToDoc, type Point } from '../engine/view';
+import { rotateAt, screenToDoc, zoomAt, type Point } from '../engine/view';
 import type { StrokePoint } from '../engine/stroke';
 import { record, setSelection } from '../state/actions';
 import { rgbToHex } from '../state/color';
@@ -33,6 +33,10 @@ export class PointerInput {
   private stabilizer: Stabilizer | null = null;
   private lastEnd: Point | null = null;
   private lastEndDoc = store.doc;
+  /** 触れている指の画面上の位置 */
+  private touches = new Map<number, Point>();
+  /** 2 本指のスクロール・拡大縮小・回転の、直前の中点・間隔・角度 */
+  private gesture: { mid: Point; dist: number; angle: number } | null = null;
 
   constructor(private view: CanvasView) {
     const el = view.canvas;
@@ -70,7 +74,49 @@ export class PointerInput {
     return { ...screenToDoc(store.view, this.screen(e)), pressure };
   }
 
+  /** 先頭の 2 本の指の中点・間隔・角度 */
+  private measure() {
+    const [a, b] = [...this.touches.values()];
+    return {
+      mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      dist: Math.hypot(b.x - a.x, b.y - a.y),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+    };
+  }
+
+  /** 2 本目の指が触れたら、描きかけの線を確定せずに捨てて、表示の操作に切り替える(SPEC §6.5) */
+  private beginGesture() {
+    if (this.drag) {
+      this.drag = null;
+      this.stabilizer = null;
+      this.view.outline = null;
+      if (this.view.session) this.view.endSession();
+    }
+    this.gesture = this.measure();
+  }
+
+  private moveGesture() {
+    const now = this.measure();
+    const last = this.gesture!;
+    let v = store.view;
+    v = { ...v, panX: v.panX + now.mid.x - last.mid.x, panY: v.panY + now.mid.y - last.mid.y };
+    if (last.dist > 0 && now.dist > 0) v = zoomAt(v, now.mid, v.zoom * (now.dist / last.dist));
+    v = rotateAt(v, now.mid, v.rotation + (now.angle - last.angle));
+    this.gesture = now;
+    store.view = v;
+    store.emit('view');
+  }
+
   private down(e: PointerEvent) {
+    if (e.pointerType === 'touch') {
+      this.touches.set(e.pointerId, this.screen(e));
+      if (this.touches.size >= 2) {
+        e.preventDefault();
+        if (this.touches.size === 2) this.beginGesture();
+        try { this.view.canvas.setPointerCapture(e.pointerId); } catch { /* 捕まえられなくても、座標は届く */ }
+        return;
+      }
+    }
     if (this.drag) return;
     const isMiddle = e.button === 1;
     if (e.button !== 0 && !isMiddle && e.button !== TAIL_BUTTON) return;
@@ -256,6 +302,13 @@ export class PointerInput {
   }
 
   private move(e: PointerEvent) {
+    if (this.touches.has(e.pointerId)) {
+      this.touches.set(e.pointerId, this.screen(e));
+      if (this.gesture && this.touches.size >= 2) {
+        this.moveGesture();
+        return;
+      }
+    }
     this.view.cursor = this.screen(e);
     const drag = this.drag;
     if (!drag || e.pointerId !== this.pointerId) {
@@ -290,6 +343,7 @@ export class PointerInput {
   }
 
   private up(e: PointerEvent) {
+    if (this.touches.delete(e.pointerId) && this.touches.size < 2) this.gesture = null;
     const drag = this.drag;
     if (!drag || e.pointerId !== this.pointerId) return;
     this.drag = null;
