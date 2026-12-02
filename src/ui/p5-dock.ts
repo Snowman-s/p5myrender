@@ -107,6 +107,10 @@ export function createP5Dock(commands: Commands): HTMLElement {
 
   const runButton = h('button', { type: 'button', class: 'primary run', title: '実行 (Ctrl+Enter)', onclick: () => void p5.runActive() },
     icon('play'), '実行');
+  const runAllButton = h('button', {
+    type: 'button', title: 'すべての p5 レイヤーを下から順に再実行', 'data-testid': 'run-all',
+    onclick: () => void commands.runAllP5(),
+  }, '全再実行');
   const stopButton = iconButton('stop', '実行を中止', () => p5.abort(store.activeLayer.id));
   const seed = h('input', {
     type: 'number', class: 'seed', step: 1, 'aria-label': 'シード値',
@@ -163,7 +167,7 @@ export function createP5Dock(commands: Commands): HTMLElement {
   const root = h('section', { class: 'p5-dock' },
     resizer,
     h('div', { class: 'p5-bar' },
-      runButton, stopButton, target,
+      runButton, runAllButton, stopButton, target,
       h('label', { class: 'inline' }, 'シード', seed), dice,
       h('label', { class: 'inline' }, randomize, '実行ごとにランダム'),
       h('span', { class: 'version' }, `p5 ${P5_VERSION}`),

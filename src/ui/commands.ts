@@ -143,6 +143,11 @@ export class Commands {
     }
   }
 
+  async runAllP5() {
+    const count = await this.p5.runAll();
+    if (count === 0) toast('p5 レイヤーがありません');
+  }
+
   /** 画像を新規レイヤーとして貼り付ける */
   async pasteImage(blob: Blob) {
     let bitmap: ImageBitmap;

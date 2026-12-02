@@ -43,6 +43,18 @@ export class P5Controller {
     await this.run(layer);
   }
 
+  /** すべての p5 レイヤーを下から順に再実行する。下のレイヤーの結果が、上のレイヤーの BELOW に反映される */
+  async runAll(): Promise<number> {
+    const doc = store.doc;
+    const targets = doc.layers.filter((l) => l.kind === 'p5');
+    for (const layer of targets) {
+      // 実行の途中でドキュメントが差し替わったら、そこで止める
+      if (store.doc !== doc) break;
+      await this.run(layer);
+    }
+    return targets.length;
+  }
+
   async run(layer: Layer): Promise<void> {
     const p5 = layer.p5;
     if (!p5) return;

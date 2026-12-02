@@ -36,6 +36,7 @@ export function createMenubar(commands: Commands): HTMLElement {
       ['削除', '', () => commands.deleteLayer()],
       ['下のレイヤーに結合', '', () => commands.mergeDown()],
       ['p5 レイヤーをラスタライズ', '', () => commands.rasterize()],
+      ['すべての p5 レイヤーを再実行', '', () => void commands.runAllP5()],
     ]],
     ['表示', [
       ['全体表示', 'Ctrl+0', () => view.fit()],
