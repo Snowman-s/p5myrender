@@ -34,8 +34,10 @@ class Store {
   };
   /** ラスターレイヤーを選んでいるときにエディタに出すコード */
   draftCode = DEFAULT_SKETCH;
-  /** 保存の手段がまだ無いので、閉じる前の警告に使う */
+  /** 保存していない変更があるか。閉じる前や破棄前の警告に使う */
   dirty = false;
+  /** 保存先。ブラウザが保存先を覚えられない場合は handle が無く、名前だけ持つ */
+  file: { name: string; handle?: FileSystemFileHandle } | null = null;
 
   private listeners = new Map<Topic, Set<() => void>>();
 

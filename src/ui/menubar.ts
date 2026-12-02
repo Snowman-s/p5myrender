@@ -11,6 +11,9 @@ export function createMenubar(commands: Commands): HTMLElement {
   const menus: [string, Item[]][] = [
     ['ファイル', [
       ['新規作成…', '', () => newDocumentDialog(commands)],
+      ['開く…', 'Ctrl+O', () => void commands.open()],
+      ['保存', 'Ctrl+S', () => void commands.save()],
+      ['名前を付けて保存…', 'Ctrl+Shift+S', () => void commands.save(true)],
       null,
       ['PNG 書き出し(用紙を含める)', '', () => void commands.exportPng(true)],
       ['PNG 書き出し(用紙を含めない)', '', () => void commands.exportPng(false)],

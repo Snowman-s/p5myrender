@@ -47,7 +47,7 @@ export function newDocumentDialog(commands: Commands) {
   const form = h('form', {
     onsubmit: (e: Event) => {
       e.preventDefault();
-      if (store.dirty && !confirm('今のドキュメントは保存されません。新しく作成しますか？')) return;
+      if (!commands.confirmDiscard()) return;
       commands.newDocument(Number(width.value), Number(height.value), paper.value);
       dialog.close();
     },
@@ -78,6 +78,7 @@ const HELP: [string, string][] = [
   ['Ctrl+Z / Ctrl+Y', '取り消し / やり直し'],
   ['Ctrl+Shift+N', '新規ラスターレイヤー(ブラウザ版では効きません)'],
   ['Delete', 'レイヤーの消去'],
+  ['Ctrl+S / Ctrl+Shift+S / Ctrl+O', '保存 / 名前を付けて保存 / 開く'],
   ['Ctrl+Enter', 'p5 を実行'],
   ['Esc', 'エディタから抜ける'],
 ];
@@ -86,7 +87,7 @@ export function helpDialog() {
   const dialog = openDialog(
     h('h2', {}, 'ヘルプ'),
     h('table', {}, ...HELP.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', {}, v)))),
-    h('p', { class: 'warning' }, 'while(true) のような止まらないコードは時間切れになります。環境によっては画面ごと固まることがあります。プロジェクトの保存はまだ無いので、大事な絵は先に PNG で書き出してください。'),
+    h('p', { class: 'warning' }, 'while(true) のような止まらないコードは時間切れになります。環境によっては画面ごと固まることがあります。Ctrl+S で .p5paint として保存できます。'),
     h('div', { class: 'dialog-buttons' }, h('button', { type: 'button', class: 'primary', onclick: () => dialog.close() }, '閉じる')),
   );
 }

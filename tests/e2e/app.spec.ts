@@ -169,6 +169,73 @@ test('カラーサークルと RGBA 入力で描画色を決める', async ({ pa
   expect(a).toBe(128);
 });
 
+test('プロジェクトの保存と読み込みで、レイヤーの画素と設定が元に戻る', async ({ page }) => {
+  await stroke(page, [[300, 300], [900, 500]]);
+  const result = await page.evaluate(async () => {
+    const { store, commands, project } = (window as any).__app;
+    const actions = await import('/src/state/actions.ts');
+    // 実行済みの p5 レイヤーと、実行していないコードを持つ p5 レイヤーを作る
+    const ran = actions.addP5Layer('function setup(){ background(10,20,30); }');
+    const ctx = ran.canvas.getContext('2d');
+    ctx.fillStyle = 'rgb(10,20,30)'; ctx.fillRect(0, 0, 50, 50);
+    ran.p5.seed = 4242; ran.p5.randomizeSeed = true;
+    ran.p5.renderedKey = `${ran.p5.version}
+${ran.p5.seed}
+${ran.p5.code}`;
+    ran.opacity = 0.4; ran.blend = 'multiply'; ran.clip = true;
+    const stale = actions.addP5Layer('function setup(){ circle(1,1,1); }');
+    stale.name = '未実行';
+    const sum = (d: any) => d.layers.map((l: any) => {
+      const px = l.canvas.getContext('2d').getImageData(0, 0, l.canvas.width, l.canvas.height).data;
+      let h = 0; for (let i = 0; i < px.length; i++) h = (h * 31 + px[i]) | 0;
+      return [l.name, l.kind, l.opacity, l.blend, l.clip, l.p5?.seed ?? null, l.p5?.code ?? null, !!l.p5 && l.p5.renderedKey === null, h];
+    });
+    const before = sum(store.doc);
+    const bytes = await project.serializeProject(store.doc);
+    const doc = await project.parseProject(bytes);
+    const after = sum(doc);
+    // 残っている未実行の印は、ファイルを経由しても保たれる
+    const stalePreserved = doc.layers[2].p5.renderedKey !== `${doc.layers[2].p5.version}
+${doc.layers[2].p5.seed}
+${doc.layers[2].p5.code}`;
+    const ids = new Set(doc.layers.map((l: any) => l.id));
+    return { before, after, stalePreserved, uniqueIds: ids.size === doc.layers.length, active: doc.layers.some((l: any) => l.id === doc.activeLayerId), size: bytes.length };
+  });
+  expect(result.after).toEqual(result.before);
+  expect(result.stalePreserved).toBe(true);
+  expect(result.uniqueIds && result.active).toBe(true);
+});
+
+test('壊れたプロジェクトファイルは理由つきで断る', async ({ page }) => {
+  const messages = await page.evaluate(async () => {
+    const { project } = (window as any).__app;
+    const { zipSync, strToU8 } = await import('/node_modules/.vite/deps/fflate.js').catch(() => import('fflate' as string));
+    const tries: Uint8Array[] = [
+      new Uint8Array([1, 2, 3]),
+      zipSync({ 'x.txt': strToU8('hi') }),
+      zipSync({ 'manifest.json': strToU8('{"format":"other"}') }),
+      zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'p5paint', version: 99, width: 10, height: 10, layers: [{}] })) }),
+      zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'p5paint', version: 1, width: 99999, height: 10, layers: [{}] })) }),
+      zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'p5paint', version: 1, width: 10, height: 10, layers: [{ id: 'a', name: 'a', image: 'layers/a.png' }] })) }),
+    ];
+    const out: string[] = [];
+    for (const t of tries) { try { await project.parseProject(t); out.push('OK'); } catch (e) { out.push((e as Error).message); } }
+    return out;
+  });
+  expect(messages.every((m) => m.startsWith('プロジェクトファイルを読み込めません'))).toBe(true);
+});
+
+test('Ctrl+S で保存すると、未保存の印が消える', async ({ page }) => {
+  // 保存先を選べない環境の動作(ダウンロード)を確かめる
+  await page.evaluate(() => { (window as any).showSaveFilePicker = undefined; });
+  await stroke(page, [[300, 300], [900, 500]]);
+  expect(await page.evaluate(() => (window as any).__app.store.dirty)).toBe(true);
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  expect((await download).suggestedFilename()).toBe('untitled.p5paint');
+  await page.waitForFunction(() => !(window as any).__app.store.dirty);
+});
+
 test('消しゴム', async ({ page }) => {
   await setSetting(page, 'pen', { size: 60 });
   await stroke(page, [[300, 300], [900, 300]]);

@@ -1,0 +1,172 @@
+/** プロジェクトファイル(.p5paint)の読み書き(SPEC §8) */
+import { unzipSync, zipSync, strFromU8, strToU8, type Zippable } from 'fflate';
+import { CANVAS_BLEND } from '../engine/compositor';
+import { createLayer, MAX_SIDE, type Doc } from '../state/document';
+import { context2d, makeCanvas, runKey, type BlendMode, type Layer } from '../state/layer';
+import { renderDocument } from './png';
+
+const FORMAT = 'p5paint';
+const VERSION = 1;
+const THUMBNAIL_SIDE = 512;
+
+interface ManifestLayer {
+  id: string;
+  name: string;
+  kind: 'raster' | 'p5';
+  visible: boolean;
+  opacity: number;
+  blend: BlendMode;
+  clip: boolean;
+  lockAlpha: boolean;
+  image: string;
+  p5?: { code: string; seed: number; randomizeSeed: boolean; version: '2.4.0'; stale?: boolean };
+}
+
+interface Manifest {
+  format: typeof FORMAT;
+  version: number;
+  width: number;
+  height: number;
+  paper: { color: string; visible: boolean };
+  p5DefaultVersion: '2.4.0';
+  activeLayerId: string;
+  layers: ManifestLayer[];
+}
+
+const toPng = (canvas: HTMLCanvasElement) =>
+  new Promise<Uint8Array>((resolve, reject) =>
+    canvas.toBlob(
+      (b) => (b ? b.arrayBuffer().then((x) => resolve(new Uint8Array(x)), reject) : reject(new Error('PNG を作れませんでした'))),
+      'image/png',
+    ),
+  );
+
+export async function serializeProject(doc: Doc): Promise<Uint8Array> {
+  const files: Zippable = {};
+  const layers: ManifestLayer[] = [];
+  for (const l of doc.layers) {
+    const entry: ManifestLayer = {
+      id: l.id, name: l.name, kind: l.kind, visible: l.visible, opacity: l.opacity,
+      blend: l.blend, clip: l.clip, lockAlpha: l.lockAlpha, image: `layers/${l.id}.png`,
+    };
+    if (l.p5) {
+      entry.p5 = {
+        code: `sketches/${l.id}.js`, seed: l.p5.seed, randomizeSeed: l.p5.randomizeSeed,
+        version: l.p5.version,
+        // 画像が今のコードで作られたものかを残し、読み込み後の「未実行」表示を正しくする
+        stale: l.p5.renderedKey !== runKey(l.p5),
+      } as ManifestLayer['p5'];
+      files[`sketches/${l.id}.js`] = strToU8(l.p5.code);
+    }
+    // PNG は圧縮済みなので、zip では再圧縮しない
+    files[entry.image] = [await toPng(l.canvas), { level: 0 }];
+    layers.push(entry);
+  }
+  const manifest: Manifest = {
+    format: FORMAT, version: VERSION, width: doc.width, height: doc.height,
+    paper: doc.paper, p5DefaultVersion: doc.p5DefaultVersion, activeLayerId: doc.activeLayerId, layers,
+  };
+  files['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2));
+
+  const full = renderDocument(doc, true);
+  const scale = Math.min(1, THUMBNAIL_SIDE / Math.max(doc.width, doc.height));
+  const thumb = makeCanvas(Math.max(1, Math.round(doc.width * scale)), Math.max(1, Math.round(doc.height * scale)));
+  const ctx = context2d(thumb);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(full, 0, 0, thumb.width, thumb.height);
+  files['thumbnail.png'] = [await toPng(thumb), { level: 0 }];
+  return zipSync(files);
+}
+
+const bad = (why: string) => new Error(`プロジェクトファイルを読み込めません: ${why}`);
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null;
+}
+
+/** 壊れた値で後の処理が落ちないよう、使う項目だけ確かめて取り出す */
+function readManifest(raw: unknown): Manifest {
+  if (!isRecord(raw) || raw.format !== FORMAT) throw bad('p5paint のファイルではありません');
+  if (typeof raw.version !== 'number' || raw.version > VERSION) {
+    throw bad('新しい版のアプリで保存されたファイルです');
+  }
+  const { width, height } = raw;
+  const side = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_SIDE;
+  if (!side(width) || !side(height)) throw bad('キャンバスの大きさが正しくありません');
+  if (!Array.isArray(raw.layers) || raw.layers.length === 0) throw bad('レイヤーがありません');
+  return raw as unknown as Manifest;
+}
+
+async function decodeInto(layer: Layer, png: Uint8Array) {
+  const bitmap = await createImageBitmap(new Blob([png as BlobPart], { type: 'image/png' }));
+  try {
+    context2d(layer.canvas).drawImage(bitmap, 0, 0);
+  } finally {
+    bitmap.close();
+  }
+}
+
+export async function parseProject(bytes: Uint8Array): Promise<Doc> {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes);
+  } catch {
+    throw bad('zip として開けません');
+  }
+  if (!files['manifest.json']) throw bad('manifest.json がありません');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(strFromU8(files['manifest.json']));
+  } catch {
+    throw bad('manifest.json が壊れています');
+  }
+  const m = readManifest(raw);
+  const size = { width: m.width, height: m.height };
+
+  const layers: Layer[] = [];
+  const idMap = new Map<string, string>();
+  for (const ml of m.layers) {
+    if (!isRecord(ml)) throw bad('レイヤーの情報が壊れています');
+    const png = files[ml.image];
+    if (!png) throw bad(`画像 ${String(ml.image)} がありません`);
+    const p5Meta = ml.kind === 'p5' ? ml.p5 : undefined;
+    let p5;
+    if (p5Meta) {
+      const code = files[p5Meta.code];
+      if (!code) throw bad(`スケッチ ${String(p5Meta.code)} がありません`);
+      const info = { code: strFromU8(code), seed: Number(p5Meta.seed) || 0, version: p5Meta.version ?? '2.4.0' };
+      p5 = {
+        ...info,
+        randomizeSeed: !!p5Meta.randomizeSeed,
+        version: '2.4.0' as const,
+        renderedKey: p5Meta.stale ? null : runKey({ ...info, version: '2.4.0' }),
+      };
+    }
+    const layer = createLayer(size, String(ml.name ?? 'レイヤー'), p5);
+    // 読み込み後の ID は付け直す。ファイル内の ID と新しく作るレイヤーの ID が衝突しないようにする
+    idMap.set(ml.id, layer.id);
+    Object.assign(layer, {
+      visible: ml.visible !== false,
+      opacity: typeof ml.opacity === 'number' ? Math.min(1, Math.max(0, ml.opacity)) : 1,
+      blend: ml.blend in CANVAS_BLEND ? ml.blend : 'normal',
+      clip: !!ml.clip,
+      lockAlpha: !!ml.lockAlpha,
+    });
+    try {
+      await decodeInto(layer, png);
+    } catch {
+      throw bad(`画像 ${ml.image} を読めません`);
+    }
+    layers.push(layer);
+  }
+  const paper = isRecord(m.paper) && typeof m.paper.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.paper.color)
+    ? { color: m.paper.color, visible: m.paper.visible !== false }
+    : { color: '#ffffff', visible: true };
+  return {
+    ...size,
+    paper,
+    layers,
+    activeLayerId: idMap.get(m.activeLayerId) ?? layers[layers.length - 1].id,
+    p5DefaultVersion: '2.4.0',
+  };
+}

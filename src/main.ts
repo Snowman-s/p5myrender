@@ -1,3 +1,4 @@
+import * as project from './io/project';
 import { PointerInput } from './input/pointer';
 import { installShortcuts } from './input/shortcuts';
 import { renderDocument } from './io/png';
@@ -27,5 +28,5 @@ installShortcuts(commands);
 
 // E2E テストから状態と画素を確かめるための入り口(開発時のみ)
 if (import.meta.env.DEV) {
-  Object.assign(window, { __app: { store, commands, renderDocument } });
+  Object.assign(window, { __app: { store, commands, renderDocument, project } });
 }

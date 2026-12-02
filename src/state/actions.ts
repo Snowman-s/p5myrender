@@ -31,6 +31,15 @@ export function redo() {
 
 export function newDocument(width: number, height: number, paperColor: string) {
   store.doc = createDoc(width, height, paperColor);
+  store.file = null;
+  store.history.clear();
+  store.dirty = false;
+  changed();
+}
+
+/** 読み込んだドキュメントに置き換える */
+export function openDocument(doc: Doc) {
+  store.doc = doc;
   store.history.clear();
   store.dirty = false;
   changed();

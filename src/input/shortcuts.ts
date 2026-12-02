@@ -3,7 +3,6 @@ import { addRasterLayer, redo, undo } from '../state/actions';
 import { store } from '../state/store';
 import type { Commands } from '../ui/commands';
 import { setTool, stepBrushSize } from '../ui/tool-props';
-import { toast } from '../ui/toast';
 import { keys } from './modifiers';
 
 /** 文字を打ち込む場所にいる間は、ショートカットを効かせない */
@@ -24,7 +23,12 @@ export function installShortcuts(commands: Commands) {
 
     if (ctrl && e.code === 'KeyS') {
       e.preventDefault();
-      toast('プロジェクトの保存はまだ作っていません。PNG はファイルメニューから書き出せます');
+      void commands.save(e.shiftKey);
+      return;
+    }
+    if (ctrl && e.code === 'KeyO') {
+      e.preventDefault();
+      void commands.open();
       return;
     }
     if (ctrl && e.key === 'Enter') {
