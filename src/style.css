@@ -128,7 +128,8 @@ h2 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; 
 .layer-panel { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 8px 8px; }
 .layer-actions { display: flex; gap: 3px; margin-bottom: 6px; }
 .layer-panel select { width: 100%; }
-.toggles { display: flex; gap: 4px; margin-bottom: 6px; }
+.toggles { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.toggle[hidden] { display: none; }
 .toggle { display: inline-flex; align-items: center; gap: 4px; flex: 1; justify-content: center; padding: 2px 4px; }
 .toggle .icon { width: 14px; height: 14px; }
 .toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }

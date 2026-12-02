@@ -25,7 +25,19 @@ export interface Layer {
   blend: BlendMode;
   clip: boolean;
   lockAlpha: boolean;
+  /**
+   * レイヤーマスク(F-LAY-10)。不透明な所だけレイヤーが見える(アルファだけを使う)。
+   * 新規のマスクは全面が不透明。消しゴムで隠し、ペンで戻す
+   */
+  mask?: HTMLCanvasElement;
   p5?: P5Info;
+}
+
+/** マスクを編集しているとき、描画の処理にはレイヤーの代わりにこれを渡す(canvas がマスクになる) */
+export type MaskTarget = Layer & { owner: Layer };
+
+export function maskTarget(layer: Layer): MaskTarget {
+  return { ...layer, canvas: layer.mask!, kind: 'raster', lockAlpha: false, owner: layer };
 }
 
 export function runKey(p5: Pick<P5Info, 'code' | 'seed' | 'version'>): string {

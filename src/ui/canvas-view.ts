@@ -2,7 +2,7 @@
 import { composite, drawLayers, groupStart } from '../engine/compositor';
 import type { LayerPreview } from '../engine/move-session';
 import { centerView, fitView, flipAt, rotateAt, viewMatrix, zoomAt, type Point } from '../engine/view';
-import { context2d, makeCanvas, type Layer } from '../state/layer';
+import { context2d, makeCanvas, type Layer, type MaskTarget } from '../state/layer';
 import { isStrokeTool, store } from '../state/store';
 import { h } from './dom';
 
@@ -89,7 +89,10 @@ export class CanvasView {
     const ctx = context2d(this.composed);
     const paper = doc.paper.visible ? doc.paper.color : null;
     const session = this.session;
-    const index = session ? doc.layers.indexOf(session.layer) : -1;
+    // マスクを編集しているときは、プレビューはレイヤーではなくマスクの代わりになる
+    const real = session ? (session.layer as Partial<MaskTarget>).owner ?? session.layer : null;
+    const editingMask = !!session && real !== session.layer;
+    const index = real ? doc.layers.indexOf(real) : -1;
     if (!session || index < 0) {
       composite(ctx, doc.layers, paper);
       return;
@@ -105,7 +108,12 @@ export class CanvasView {
     ctx.clearRect(0, 0, doc.width, doc.height);
     ctx.drawImage(this.belowCanvas, 0, 0);
     const preview = session.preview();
-    drawLayers(ctx, doc.layers.slice(this.below.start), (l: Layer) => (l === session.layer ? preview : l.canvas));
+    drawLayers(
+      ctx,
+      doc.layers.slice(this.below.start),
+      (l: Layer) => (l === real && !editingMask ? preview : l.canvas),
+      (l: Layer) => (l === real && editingMask ? preview : l.mask),
+    );
   }
 
   /** 表示中の合成結果(用紙を含む)の 1 画素。範囲の外なら null */

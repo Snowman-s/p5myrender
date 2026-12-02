@@ -54,6 +54,7 @@ export function parsePsd(bytes: Uint8Array): PsdImport {
         clip: !!l.clipping && !first && layers.length > 0,
         lockAlpha: !!l.transparencyProtected,
       });
+      if (l.mask?.canvas && !l.mask.disabled) layer.mask = grayToMask(l.mask, size);
       layers.push(layer);
       first = false;
     }
@@ -80,6 +81,31 @@ export function parsePsd(bytes: Uint8Array): PsdImport {
     doc: { ...size, paper, layers, activeLayerId: layers[layers.length - 1].id, p5DefaultVersion: '2.4.0' },
     warnings,
   };
+}
+
+/** PSD のマスク(白が「見える」の灰色画像。範囲の外は defaultColor)を、アルファのマスクにする */
+function grayToMask(
+  m: NonNullable<PsdLayer['mask']>,
+  size: { width: number; height: number },
+): HTMLCanvasElement {
+  const out = makeCanvas(size.width, size.height);
+  const ctx = context2d(out);
+  ctx.fillStyle = '#000000';
+  ctx.globalAlpha = (m.defaultColor ?? 0) / 255;
+  ctx.fillRect(0, 0, size.width, size.height);
+  ctx.globalAlpha = 1;
+  const src = m.canvas!;
+  const left = m.left ?? 0;
+  const top = m.top ?? 0;
+  const gray = context2d(src).getImageData(0, 0, src.width, src.height);
+  const alpha = ctx.createImageData(src.width, src.height);
+  for (let i = 0; i < gray.data.length; i += 4) alpha.data[i + 3] = gray.data[i];
+  const piece = makeCanvas(src.width, src.height);
+  context2d(piece).putImageData(alpha, 0, 0);
+  // 範囲の中は、灰色の濃さで置き換える
+  ctx.clearRect(left, top, src.width, src.height);
+  ctx.drawImage(piece, left, top);
+  return out;
 }
 
 /** 全面が 1 色の不透明な画像なら、その色。そうでなければ null */

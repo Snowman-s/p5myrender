@@ -4,7 +4,7 @@ import { clampRect, editRegion, pixelEntry } from '../engine/pixel-entry';
 import { makeSelection, Selection } from './selection';
 import { createDoc, createLayer, MAX_SIDE, nextName, type Doc } from './document';
 import type { HistoryEntry } from './history';
-import { context2d, makeCanvas, type Layer, type P5Info } from './layer';
+import { context2d, makeCanvas, maskTarget, type Layer, type P5Info } from './layer';
 import { store } from './store';
 
 export function record(entry: HistoryEntry) {
@@ -35,6 +35,7 @@ export function redo() {
 export function newDocument(width: number, height: number, paperColor: string) {
   store.doc = createDoc(width, height, paperColor);
   store.selection = null;
+  store.maskEditing = false;
   store.file = null;
   store.history.clear();
   store.dirty = false;
@@ -45,6 +46,7 @@ export function newDocument(width: number, height: number, paperColor: string) {
 export function openDocument(doc: Doc) {
   store.doc = doc;
   store.selection = null;
+  store.maskEditing = false;
   store.history.clear();
   store.dirty = false;
   changed();
@@ -101,6 +103,7 @@ export function resizeDocument(mode: 'canvas' | 'scale', width: number, height: 
 export function selectLayer(id: string) {
   if (store.doc.activeLayerId === id) return;
   store.doc.activeLayerId = id;
+  store.maskEditing = false;
   store.emit('doc');
 }
 
@@ -168,6 +171,10 @@ export function duplicateLayer() {
   structural('レイヤー複製', (doc) => {
     const copy = createLayer(doc, `${src.name} のコピー`, src.p5 && { ...src.p5 });
     context2d(copy.canvas).drawImage(src.canvas, 0, 0);
+    if (src.mask) {
+      copy.mask = makeCanvas(doc.width, doc.height);
+      context2d(copy.mask).drawImage(src.mask, 0, 0);
+    }
     Object.assign(copy, {
       visible: src.visible, opacity: src.opacity, blend: src.blend,
       clip: src.clip, lockAlpha: src.lockAlpha,
@@ -197,6 +204,17 @@ export function moveLayer(id: string, toIndex: number) {
   });
 }
 
+/** マスクを掛けたレイヤーの画像(マスクが無ければ、画像そのもの) */
+function maskedImage(layer: Layer): HTMLCanvasElement {
+  if (!layer.mask) return layer.canvas;
+  const out = makeCanvas(layer.canvas.width, layer.canvas.height);
+  const ctx = context2d(out);
+  ctx.drawImage(layer.canvas, 0, 0);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(layer.mask, 0, 0);
+  return out;
+}
+
 /** 下のレイヤーに結合する。できないときは理由を返す */
 export function mergeDown(): string | null {
   const upper = store.activeLayer;
@@ -212,10 +230,10 @@ export function mergeDown(): string | null {
       drawLayers(ctx, [{ ...lower, blend: 'normal' }, upper]);
     } else {
       ctx.globalAlpha = lower.opacity;
-      ctx.drawImage(lower.canvas, 0, 0);
+      ctx.drawImage(maskedImage(lower), 0, 0);
       ctx.globalAlpha = upper.opacity;
       ctx.globalCompositeOperation = CANVAS_BLEND[upper.blend];
-      ctx.drawImage(upper.canvas, 0, 0);
+      ctx.drawImage(maskedImage(upper), 0, 0);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
@@ -271,7 +289,8 @@ export function setPaper(patch: Partial<Doc['paper']>, from: Doc['paper'] = { ..
 }
 
 export function clearLayer(): boolean {
-  const layer = store.activeLayer;
+  const real = store.activeLayer;
+  const layer = store.maskEditing && real.mask ? maskTarget(real) : real;
   if (layer.kind !== 'raster') return false;
   if (layer.lockAlpha) return true;
   const { width, height } = layer.canvas;
@@ -281,7 +300,7 @@ export function clearLayer(): boolean {
   if (!rect) return true;
   const ctx = context2d(layer.canvas);
   if (!ctx.getImageData(rect.x, rect.y, rect.w, rect.h).data.some((v) => v !== 0)) return true;
-  record(editRegion(sel ? '選択範囲の消去' : 'レイヤーの消去', layer, rect, (c) => {
+  record(editRegion(layer === real ? (sel ? '選択範囲の消去' : 'レイヤーの消去') : 'マスクの消去', layer, rect, (c) => {
     c.save();
     if (sel) c.clip(sel.path);
     c.clearRect(0, 0, width, height);
@@ -289,6 +308,78 @@ export function clearLayer(): boolean {
   }));
   changed();
   return true;
+}
+
+/** マスクの編集に入る・出る */
+export function setMaskEditing(on: boolean) {
+  store.maskEditing = on && !!store.activeLayer.mask;
+  store.emit('doc', 'tool');
+}
+
+/** 選択中のレイヤーにマスクを足す。選択範囲があれば、その中だけが見えるマスクにする */
+export function addMask(): string | null {
+  const layer = store.activeLayer;
+  if (layer.mask) return 'すでにマスクがあります';
+  const { width, height } = store.doc;
+  const mask = makeCanvas(width, height);
+  const ctx = context2d(mask);
+  ctx.fillStyle = '#000000';
+  if (store.selection) {
+    ctx.fill(store.selection.path);
+  } else {
+    ctx.fillRect(0, 0, width, height);
+  }
+  layer.mask = mask;
+  store.maskEditing = true;
+  record({
+    label: 'マスクの追加',
+    bytes: width * height * 4,
+    undo: () => { layer.mask = undefined; store.maskEditing = false; },
+    redo: () => { layer.mask = mask; store.maskEditing = true; },
+  });
+  changed();
+  return null;
+}
+
+export function deleteMask(): string | null {
+  const layer = store.activeLayer;
+  const mask = layer.mask;
+  if (!mask) return 'マスクがありません';
+  layer.mask = undefined;
+  store.maskEditing = false;
+  record({
+    label: 'マスクの削除',
+    bytes: mask.width * mask.height * 4,
+    undo: () => { layer.mask = mask; },
+    redo: () => { layer.mask = undefined; store.maskEditing = false; },
+  });
+  changed();
+  return null;
+}
+
+/** マスクをレイヤーの画像に焼き込んで、マスクを無くす */
+export function applyMask(): string | null {
+  const layer = store.activeLayer;
+  const mask = layer.mask;
+  if (!mask) return 'マスクがありません';
+  const { width, height } = layer.canvas;
+  const ctx = context2d(layer.canvas);
+  const before = ctx.getImageData(0, 0, width, height);
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(mask, 0, 0);
+  ctx.restore();
+  const after = ctx.getImageData(0, 0, width, height);
+  layer.mask = undefined;
+  store.maskEditing = false;
+  record({
+    label: 'マスクの適用',
+    bytes: before.data.byteLength + after.data.byteLength + width * height * 4,
+    undo: () => { ctx.putImageData(before, 0, 0); layer.mask = mask; },
+    redo: () => { ctx.putImageData(after, 0, 0); layer.mask = undefined; store.maskEditing = false; },
+  });
+  changed();
+  return null;
 }
 
 /** 選択範囲を変える。取り消せる */

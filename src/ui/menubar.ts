@@ -121,7 +121,8 @@ export function createStatusBar(commands: Commands): HTMLElement {
   const update = () => {
     const v = store.view;
     const deg = Math.round(((v.rotation * 180) / Math.PI) % 360);
-    info.textContent = `${store.doc.width} × ${store.doc.height} px  /  ${Math.round(v.zoom * 100)}%  /  ${deg}°${v.flip ? '  /  左右反転中' : ''}`;
+    const editing = store.maskEditing && store.activeLayer.mask ? '  /  マスク編集中' : '';
+    info.textContent = `${store.doc.width} × ${store.doc.height} px  /  ${Math.round(v.zoom * 100)}%  /  ${deg}°${v.flip ? '  /  左右反転中' : ''}${editing}`;
   };
   store.on('view', update);
   store.on('doc', update);

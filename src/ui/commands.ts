@@ -88,11 +88,17 @@ export class Commands {
 
   clearLayer() {
     const layer = store.activeLayer;
-    if (layer.kind === 'raster' && layer.lockAlpha) {
+    if (layer.kind === 'raster' && layer.lockAlpha && !(store.maskEditing && layer.mask)) {
       toast('透明ピクセルをロックしているレイヤーは消せません');
       return;
     }
     if (!actions.clearLayer()) toast('p5 レイヤーは消去できません。ラスタライズするか削除してください');
+  }
+
+  /** マスクの追加・削除・適用。できないときは理由を通知する */
+  maskCommand(kind: 'add' | 'delete' | 'apply') {
+    const reason = { add: actions.addMask, delete: actions.deleteMask, apply: actions.applyMask }[kind]();
+    if (reason) toast(reason);
   }
 
   deleteLayer() {

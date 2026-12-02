@@ -68,6 +68,17 @@ export function createLayerPanel(commands: Commands): HTMLElement {
     onclick: () => actions.setLayerSetting(store.activeLayer, 'lockAlpha', !store.activeLayer.lockAlpha),
   }, icon('lock'), '透明をロック');
 
+  const maskButton = (label: string, id: string, run: () => void) =>
+    h('button', { type: 'button', class: 'toggle', 'data-testid': id, onclick: run }, label);
+  const maskAdd = maskButton('マスクを追加', 'mask-add', () => commands.maskCommand('add'));
+  const maskEdit = maskButton('マスクを編集', 'mask-edit', () => actions.setMaskEditing(!store.maskEditing));
+  const maskApply = maskButton('適用', 'mask-apply', () => commands.maskCommand('apply'));
+  const maskDelete = maskButton('削除', 'mask-delete', () => commands.maskCommand('delete'));
+  maskAdd.title = '選択範囲があれば、その中だけが見えるマスクにする';
+  maskEdit.title = 'マスクの編集(ペンで見える部分を足し、消しゴムで隠す)';
+  maskApply.title = 'マスクをレイヤーの画像に焼き込む';
+  const maskRow = h('div', { class: 'toggles' }, maskAdd, maskEdit, maskApply, maskDelete);
+
   const paperEye = iconButton('eye', '用紙の表示切り替え', () => actions.setPaper({ visible: !store.doc.paper.visible }));
   const paperColor = h('input', {
     type: 'color', 'aria-label': '用紙の色',
@@ -79,6 +90,7 @@ export function createLayerPanel(commands: Commands): HTMLElement {
     h('label', { class: 'field' }, h('span', {}, '合成モード'), blend),
     h('label', { class: 'field' }, h('span', {}, '不透明度', opacityOut), opacity),
     h('div', { class: 'toggles' }, clip, lock),
+    maskRow,
     h('div', { class: 'layer-actions' },
       iconButton('plus', '新規ラスターレイヤー (Ctrl+Shift+N)', actions.addRasterLayer),
       iconButton('p5', '新規 p5 レイヤー', () => actions.addP5Layer()),
@@ -161,6 +173,7 @@ export function createLayerPanel(commands: Commands): HTMLElement {
       if (layer.blend !== 'normal') parts.push(BLEND_NAME.get(layer.blend) ?? layer.blend);
       if (layer.clip) parts.push('クリッピング');
       if (layer.lockAlpha) parts.push('ロック');
+      if (layer.mask) parts.push(active && store.maskEditing ? 'マスク編集中' : 'マスク');
       if (layer.p5) {
         parts.push('p5');
         if (commands.p5.isRunning(layer.id)) parts.push('実行中');
@@ -173,6 +186,10 @@ export function createLayerPanel(commands: Commands): HTMLElement {
     clip.setAttribute('aria-pressed', String(layer.clip));
     clip.disabled = doc.layers.indexOf(layer) === 0;
     lock.setAttribute('aria-pressed', String(layer.lockAlpha));
+    const hasMask = !!layer.mask;
+    maskAdd.hidden = hasMask;
+    for (const b of [maskEdit, maskApply, maskDelete]) b.hidden = !hasMask;
+    maskEdit.setAttribute('aria-pressed', String(hasMask && store.maskEditing));
     if (!opacityStart) opacity.value = String(Math.round(layer.opacity * 100));
     opacityOut.textContent = `${opacity.value} %`;
     paperEye.replaceChildren(icon(doc.paper.visible ? 'eye' : 'eyeOff'));

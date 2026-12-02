@@ -19,6 +19,8 @@ interface ManifestLayer {
   clip: boolean;
   lockAlpha: boolean;
   image: string;
+  /** レイヤーマスクの PNG(アルファだけを使う)。マスクが無ければ無い */
+  mask?: string;
   p5?: { code: string; seed: number; randomizeSeed: boolean; version: '2.4.0'; stale?: boolean };
 }
 
@@ -60,6 +62,10 @@ export async function serializeProject(doc: Doc): Promise<Uint8Array> {
     }
     // PNG は圧縮済みなので、zip では再圧縮しない
     files[entry.image] = [await toPng(l.canvas), { level: 0 }];
+    if (l.mask) {
+      entry.mask = `masks/${l.id}.png`;
+      files[entry.mask] = [await toPng(l.mask), { level: 0 }];
+    }
     layers.push(entry);
   }
   const manifest: Manifest = {
@@ -156,6 +162,16 @@ export async function parseProject(bytes: Uint8Array): Promise<Doc> {
       await decodeInto(layer, png);
     } catch {
       throw bad(`画像 ${ml.image} を読めません`);
+    }
+    if (typeof ml.mask === 'string') {
+      const maskPng = files[ml.mask];
+      if (!maskPng) throw bad(`マスク ${ml.mask} がありません`);
+      layer.mask = makeCanvas(size.width, size.height);
+      try {
+        await decodeInto({ ...layer, canvas: layer.mask }, maskPng);
+      } catch {
+        throw bad(`マスク ${ml.mask} を読めません`);
+      }
     }
     layers.push(layer);
   }

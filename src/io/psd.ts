@@ -12,6 +12,22 @@ export const PSD_BLEND: Record<BlendMode, PsdBlend> = {
   exclusion: 'exclusion', hue: 'hue', saturation: 'saturation', color: 'color', luminosity: 'luminosity',
 };
 
+/** PSD のマスクは白が「見える」の灰色画像。アルファを灰色の濃さにする */
+function maskToGray(mask: HTMLCanvasElement): HTMLCanvasElement {
+  const { width, height } = mask;
+  const out = makeCanvas(width, height);
+  const ctx = context2d(out);
+  const src = context2d(mask).getImageData(0, 0, width, height);
+  const gray = ctx.createImageData(width, height);
+  for (let i = 0; i < src.data.length; i += 4) {
+    const a = src.data[i + 3];
+    gray.data[i] = gray.data[i + 1] = gray.data[i + 2] = a;
+    gray.data[i + 3] = 255;
+  }
+  ctx.putImageData(gray, 0, 0);
+  return out;
+}
+
 export function buildPsd(doc: Doc): Psd {
   const children: NonNullable<Psd['children']> = [];
   if (doc.paper.visible) {
@@ -26,6 +42,7 @@ export function buildPsd(doc: Doc): Psd {
       name: l.name, canvas: l.canvas, left: 0, top: 0,
       opacity: l.opacity, hidden: !l.visible, blendMode: PSD_BLEND[l.blend],
       clipping: l.clip, transparencyProtected: l.lockAlpha,
+      ...(l.mask && { mask: { top: 0, left: 0, bottom: doc.height, right: doc.width, canvas: maskToGray(l.mask) } }),
     });
   }
   return { width: doc.width, height: doc.height, canvas: renderDocument(doc, true), children };
