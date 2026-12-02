@@ -3,6 +3,7 @@ import { store } from '../state/store';
 import type { Commands } from './commands';
 import { helpDialog, newDocumentDialog } from './dialogs';
 import { h } from './dom';
+import { getTheme, setTheme } from './theme';
 
 type Item = [label: string, shortcut: string, run: () => void] | null;
 
@@ -49,6 +50,8 @@ export function createMenubar(commands: Commands): HTMLElement {
       ['右に 15° 回転', '', () => view.rotateTo(store.view.rotation + Math.PI / 12)],
       ['回転をリセット', '', () => view.rotateTo(0)],
       ['左右反転', '', () => view.flip()],
+      null,
+      ['配色を切り替え(暗い/明るい)', '', () => setTheme(getTheme() === 'dark' ? 'light' : 'dark')],
     ]],
     ['ヘルプ', [['操作の一覧', '', helpDialog]]],
   ];

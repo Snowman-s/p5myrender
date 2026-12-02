@@ -2,7 +2,7 @@
 import { indentWithTab } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
-import { EditorState, Prec } from '@codemirror/state';
+import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { keymap } from '@codemirror/view';
 import { basicSetup, EditorView } from 'codemirror';
@@ -19,6 +19,7 @@ import type { RunError } from '../p5runner/runner';
 import { P5_VERSION } from '../p5runner/runner';
 import type { Commands } from './commands';
 import { h, icon, iconButton } from './dom';
+import { getTheme, onThemeChange } from './theme';
 
 const SAMPLES: [string, string][] = [
   ['水玉', polkaDots],
@@ -30,6 +31,10 @@ const SAMPLES: [string, string][] = [
 ];
 
 const DRAFT = 'draft';
+
+/** 暗い配色のときだけ、暗い配色のエディタにする */
+const themeSlot = new Compartment();
+const editorTheme = () => (getTheme() === 'dark' ? oneDark : []);
 
 export function createP5Dock(commands: Commands): HTMLElement {
   const { p5 } = commands;
@@ -48,7 +53,7 @@ export function createP5Dock(commands: Commands): HTMLElement {
         Prec.highest(keymap.of([{ key: 'Mod-Enter', run: () => { void p5.runActive(); return true; } }])),
         basicSetup,
         javascript(),
-        oneDark,
+        themeSlot.of(editorTheme()),
         lintGutter(),
         keymap.of([indentWithTab]),
         Prec.lowest(keymap.of([{ key: 'Escape', run: (v) => { v.contentDOM.blur(); return true; } }])),
@@ -75,6 +80,12 @@ export function createP5Dock(commands: Commands): HTMLElement {
 
   const editorHost = h('div', { class: 'editor' });
   const editor = new EditorView({ state: createState(store.draftCode), parent: editorHost });
+  // 配色を切り替えたら、表示中のエディタと、取っておいた他のレイヤーのエディタの状態に反映する
+  onThemeChange(() => {
+    const effects = themeSlot.reconfigure(editorTheme());
+    for (const [key, state] of states) states.set(key, state.update({ effects }).state);
+    editor.dispatch({ effects });
+  });
   const output = h('div', { class: 'console', role: 'log', 'aria-label': 'コンソール' });
 
   function showMarks() {

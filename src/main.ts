@@ -15,8 +15,10 @@ import { createMenubar, createStatusBar } from './ui/menubar';
 import { createP5Dock } from './ui/p5-dock';
 import { toast } from './ui/toast';
 import { createToolbar, createToolProps } from './ui/tool-props';
+import { initTheme } from './ui/theme';
 import './style.css';
 
+initTheme();
 const view = new CanvasView();
 const pointer = new PointerInput(view);
 const commands = new Commands(view, pointer, new P5Controller());
