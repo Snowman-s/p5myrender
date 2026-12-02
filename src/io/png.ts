@@ -8,11 +8,15 @@ export function renderDocument(doc: Doc, includePaper: boolean): HTMLCanvasEleme
   return canvas;
 }
 
-export async function exportPng(doc: Doc, includePaper: boolean, fileName: string) {
-  const canvas = renderDocument(doc, includePaper);
-  const blob = await new Promise<Blob>((resolve, reject) =>
+export function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG を作れませんでした'))), 'image/png'),
   );
+}
+
+export async function exportPng(doc: Doc, includePaper: boolean, fileName: string) {
+  const canvas = renderDocument(doc, includePaper);
+  const blob = await canvasToPng(canvas);
   downloadBlob(blob, fileName);
 }
 

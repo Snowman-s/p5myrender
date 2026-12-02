@@ -61,6 +61,7 @@ export function installShortcuts(commands: Commands) {
       else if (e.code === 'KeyZ') e.shiftKey ? redo() : undo();
       else if (e.code === 'KeyY') redo();
       else if (e.code === 'KeyN' && e.shiftKey) addRasterLayer();
+      else if (e.code === 'KeyC' && !window.getSelection()?.toString()) void commands.copyImage();
       else if (e.code === 'KeyA') selectAll();
       else if (e.code === 'KeyD') setSelection(null, '選択解除');
       else handled = false;
@@ -85,6 +86,15 @@ export function installShortcuts(commands: Commands) {
       handled = false;
     }
     if (handled) e.preventDefault();
+  });
+
+  // 貼り付け。文字を打ち込む場所では奪わない
+  window.addEventListener('paste', (e) => {
+    if (document.querySelector('dialog[open]') || isTyping(e.target) || isTyping(document.activeElement)) return;
+    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+    if (!file) return;
+    e.preventDefault();
+    void commands.pasteImage(file);
   });
 
   const releaseSpace = () => {

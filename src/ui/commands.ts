@@ -1,6 +1,6 @@
 /** メニュー・ボタン・ショートカットで共通の、画面の通知を伴う操作 */
 import type { PointerInput } from '../input/pointer';
-import { exportPng } from '../io/png';
+import { canvasToPng, exportPng, renderDocument } from '../io/png';
 import { exportPsd } from '../io/psd';
 import { parsePsd } from '../io/psd-import';
 import { parseProject, serializeProject } from '../io/project';
@@ -130,6 +130,51 @@ export class Commands {
     store.file = { name: file.name, handle };
     this.view.fit();
     toast(`${file.name} を開きました`);
+  }
+
+  /** 表示中の合成画像(用紙を含む)を PNG でクリップボードにコピーする。クリスタで Ctrl+V すると新規レイヤーになる */
+  async copyImage() {
+    try {
+      const blob = await canvasToPng(renderDocument(store.doc, true));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      toast('合成画像をクリップボードにコピーしました');
+    } catch (e) {
+      toast(`コピーに失敗しました: ${e instanceof Error ? e.message : e}`, 8000);
+    }
+  }
+
+  /** 画像を新規レイヤーとして貼り付ける */
+  async pasteImage(blob: Blob) {
+    let bitmap: ImageBitmap;
+    try {
+      bitmap = await createImageBitmap(blob);
+    } catch {
+      toast('画像として読めませんでした');
+      return;
+    }
+    try {
+      actions.addImageLayer(bitmap);
+      toast(
+        bitmap.width > store.doc.width || bitmap.height > store.doc.height
+          ? 'ドキュメントより大きいので、はみ出した部分は切れました'
+          : '新規レイヤーに貼り付けました',
+      );
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  /** メニューからの貼り付け。ショートカットは paste イベントで受けるので、許可の確認は出ない */
+  async pasteFromClipboard() {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) return await this.pasteImage(await item.getType(type));
+      }
+      toast('クリップボードに画像がありません');
+    } catch (e) {
+      toast(`貼り付けに失敗しました: ${e instanceof Error ? e.message : e}`, 8000);
+    }
   }
 
   /** PSD を新しいドキュメントとして開く */

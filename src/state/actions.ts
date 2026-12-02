@@ -88,6 +88,13 @@ export function addRasterLayer() {
   structural('レイヤー追加', (doc) => insertAboveActive(doc, createLayer(doc, nextName(doc, 'レイヤー'))));
 }
 
+/** 画像を新規レイヤーとして、選択中のレイヤーの上に左上を合わせて置く(はみ出した分は切れる) */
+export function addImageLayer(image: CanvasImageSource) {
+  const layer = createLayer(store.doc, nextName(store.doc, '貼り付け'));
+  context2d(layer.canvas).drawImage(image, 0, 0);
+  structural('貼り付け', (doc) => insertAboveActive(doc, layer));
+}
+
 export function newP5Info(code: string): P5Info {
   return {
     code,

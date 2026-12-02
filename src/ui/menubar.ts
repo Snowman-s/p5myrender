@@ -24,6 +24,9 @@ export function createMenubar(commands: Commands): HTMLElement {
       ['取り消し', 'Ctrl+Z', actions.undo],
       ['やり直し', 'Ctrl+Y', actions.redo],
       null,
+      ['合成画像をコピー', 'Ctrl+C', () => void commands.copyImage()],
+      ['画像を貼り付け', 'Ctrl+V', () => void commands.pasteFromClipboard()],
+      null,
       ['レイヤーの消去', 'Del', () => commands.clearLayer()],
     ]],
     ['レイヤー', [
