@@ -149,6 +149,7 @@ export class PointerInput {
     if (entry) {
       record(entry);
       store.emit('pixels');
+      store.useColor();
     }
   }
 
@@ -197,6 +198,7 @@ export class PointerInput {
     if (entry) {
       record(entry);
       store.emit('pixels');
+      if (!store.lassoErase) store.useColor();
     }
   }
 
@@ -316,6 +318,7 @@ export class PointerInput {
     if (entry) {
       record(entry);
       store.emit('pixels');
+      if (drag.label !== '消しゴム') store.useColor();
     }
   }
 

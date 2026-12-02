@@ -64,6 +64,9 @@ h2 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; 
 .channel input { width: 100%; box-sizing: border-box; }
 .swatch { width: 36px; height: 24px; border: 1px solid var(--line); background: repeating-conic-gradient(#888 0 25%, #ccc 0 50%) 0 0 / 10px 10px; }
 .swatch div { width: 100%; height: 100%; }
+.recent-colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin: 6px 0; }
+.recent-colors:empty { display: none; }
+.recent-colors button { height: 18px; padding: 0; }
 .swatch.sub { width: 24px; }
 .tool-props select { width: 100%; }
 .size-presets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin: 4px 0 8px; }

@@ -96,12 +96,14 @@ export function createToolProps(): HTMLElement {
     store.emit('tool');
   }
 
+  const recent = h('div', { class: 'recent-colors', role: 'group', 'aria-label': '使った色' });
   const body = h('div', {});
   root.append(
     h('h2', {}, '描画色'),
     wheel.el,
     h('div', { class: 'channels' }, chR.label, chG.label, chB.label, chA.label),
     h('div', { class: 'color-row' }, swatch, subSwatch, swap, hex),
+    recent,
     body,
   );
 
@@ -248,6 +250,11 @@ export function createToolProps(): HTMLElement {
       if (document.activeElement !== ch.input) ch.input.value = String(v);
     }
     (swatch.firstElementChild as HTMLElement).style.background = `rgba(${r},${g},${b},${store.alpha})`;
+    recent.replaceChildren(...store.recentColors.map((c) => {
+      const b = h('button', { type: 'button', title: c, 'aria-label': `使った色 ${c}`, 'data-color': c, onclick: () => { setColor(c); b.blur(); } });
+      b.style.background = c;
+      return b;
+    }));
     const [sr, sg, sb] = hexToRgb(store.subColor);
     (subSwatch.firstElementChild as HTMLElement).style.background = `rgba(${sr},${sg},${sb},${store.subAlpha})`;
     if (document.activeElement !== hex) hex.value = formatColor(store.color, store.alpha);

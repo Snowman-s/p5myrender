@@ -35,6 +35,8 @@ class Store {
   color = '#000000';
   /** 描画色のアルファ(0〜1)。ペンの不透明度は別に持たず、これを使う */
   alpha = 1;
+  /** 使った色の履歴(新しい順。直近 12 色) */
+  recentColors: string[] = [];
   /** サブ色(X でメイン色と入れ替える) */
   subColor = '#ffffff';
   subAlpha = 1;
@@ -78,6 +80,12 @@ class Store {
 
   emit(...topics: Topic[]) {
     for (const t of topics) this.listeners.get(t)?.forEach((fn) => fn());
+  }
+
+  /** 今のメイン色を、使った色の履歴の先頭に入れる */
+  useColor() {
+    this.recentColors = [this.color, ...this.recentColors.filter((c) => c !== this.color)].slice(0, 12);
+    this.emit('tool');
   }
 
   get activeLayer() {

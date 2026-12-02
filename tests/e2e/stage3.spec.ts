@@ -375,3 +375,31 @@ test('レイヤー移動: はみ出した部分は失われ、p5 レイヤーは
   expect(await layerHash(page)).toBe(before);
   await expect(page.locator('.toast')).toContainText('p5 レイヤー');
 });
+
+test('F-COL-4 使った色の履歴: 描いた色が新しい順に並び、クリックで選べる', async ({ page }) => {
+  await setSetting(page, 'pen', { size: 20, pressureSize: false });
+  await expect(page.locator('.recent-colors button')).toHaveCount(0);
+  for (const color of ['#ff0000', '#00ff00', '#0000ff', '#ff0000']) {
+    await setColor(page, color);
+    await drag(page, [[300, 300], [400, 300]]);
+  }
+  // 同じ色は先頭に移るだけで、重複しない
+  await expect(page.locator('.recent-colors button')).toHaveCount(3);
+  expect(await state(page, (s) => s.recentColors)).toEqual(['#ff0000', '#0000ff', '#00ff00']);
+
+  await page.locator('.recent-colors [data-color="#00ff00"]').click();
+  expect(await state(page, (s) => s.color)).toBe('#00ff00');
+
+  // 消しゴムの色(描画色)は履歴に入らない
+  await page.keyboard.press('e');
+  await drag(page, [[300, 300], [400, 300]]);
+  expect(await state(page, (s) => s.recentColors)).toEqual(['#ff0000', '#0000ff', '#00ff00']);
+
+  // 12 色まで
+  await page.keyboard.press('p');
+  for (let i = 0; i < 14; i++) {
+    await setColor(page, `#${(i * 16 + 16).toString(16).padStart(2, '0')}0000`);
+    await click(page, 600 + i * 30, 500);
+  }
+  expect(await state(page, (s) => s.recentColors.length)).toBe(12);
+});
