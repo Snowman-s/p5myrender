@@ -236,6 +236,24 @@ test('Ctrl+S で保存すると、未保存の印が消える', async ({ page })
   await page.waitForFunction(() => !(window as any).__app.store.dirty);
 });
 
+test('自動保存した内容が、再読み込みの後に復元される', async ({ page }) => {
+  await stroke(page, [[300, 300], [900, 300]]);
+  await page.evaluate(() => (window as any).__app.autosave.flush());
+  await page.reload();
+  await page.waitForFunction(() => '__app' in window);
+  await page.evaluate(() => (window as any).__app.restored);
+  await expect(page.getByText('前回の続きを復元しました')).toBeVisible();
+  expect(await pixel(page, 600, 300)).toEqual([0, 0, 0, 255]);
+
+  // 新規作成した直後の状態も保存され、古い絵が戻ってこない
+  await page.evaluate(() => (window as any).__app.commands.newDocument(640, 480, '#ffffff'));
+  await page.evaluate(() => (window as any).__app.autosave.flush());
+  await page.reload();
+  await page.waitForFunction(() => '__app' in window);
+  await page.evaluate(() => (window as any).__app.restored);
+  expect(await page.evaluate(() => { const d = (window as any).__app.store.doc; return [d.width, d.height]; })).toEqual([640, 480]);
+});
+
 test('消しゴム', async ({ page }) => {
   await setSetting(page, 'pen', { size: 60 });
   await stroke(page, [[300, 300], [900, 300]]);

@@ -7,9 +7,10 @@ import { History } from './history';
 export type ToolId = 'pen' | 'eraser' | 'hand';
 
 /**
- * doc: レイヤー構成や設定 / pixels: 画素 / tool: ツールと色 / view: 表示 / history: 取り消し
+ * doc: レイヤー構成や設定 / pixels: 画素 / tool: ツールと色 / view: 表示 / history: 取り消し /
+ * dirty: 保存の対象になる変更があった(値が変わらなくても、書き込みのたびに通知する)
  */
-export type Topic = 'doc' | 'pixels' | 'tool' | 'view' | 'history';
+export type Topic = 'doc' | 'pixels' | 'tool' | 'view' | 'history' | 'dirty';
 
 export const DEFAULT_SKETCH = `function setup() {
   // createCanvas を呼ばなければ、ドキュメントと同じ大きさになります
@@ -35,7 +36,12 @@ class Store {
   /** ラスターレイヤーを選んでいるときにエディタに出すコード */
   draftCode = DEFAULT_SKETCH;
   /** 保存していない変更があるか。閉じる前や破棄前の警告に使う */
-  dirty = false;
+  private unsaved = false;
+  get dirty() { return this.unsaved; }
+  set dirty(v: boolean) {
+    this.unsaved = v;
+    this.emit('dirty');
+  }
   /** 保存先。ブラウザが保存先を覚えられない場合は handle が無く、名前だけ持つ */
   file: { name: string; handle?: FileSystemFileHandle } | null = null;
 
