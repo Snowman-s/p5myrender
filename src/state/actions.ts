@@ -17,6 +17,7 @@ function changed() {
 }
 
 export function undo() {
+  if (store.transforming) return;
   if (store.history.undo()) {
     store.dirty = true;
     changed();
@@ -24,6 +25,7 @@ export function undo() {
 }
 
 export function redo() {
+  if (store.transforming) return;
   if (store.history.redo()) {
     store.dirty = true;
     changed();

@@ -1,6 +1,7 @@
 /** ペン・マウス・ホイールの入力(SPEC §6.5) */
 import { floodFill, fillPolygon, type Paint } from '../engine/fill-tool';
 import { MoveSession } from '../engine/move-session';
+import type { TransformSession } from '../engine/transform';
 import { PaintSession } from '../engine/paint-session';
 import { Stabilizer } from '../engine/stabilizer';
 import { rotateAt, screenToDoc, zoomAt, type Point } from '../engine/view';
@@ -17,6 +18,7 @@ type Drag =
   | { mode: 'stroke'; label: string }
   | { mode: 'line'; label: string; press: StrokePoint; pressScreen: Point; from: Point | null; end: Point; pressure: number }
   | { mode: 'pick' }
+  | { mode: 'transform' }
   | { mode: 'move'; start: Point; session: MoveSession }
   | { mode: 'shape'; shape: 'rect' | 'lasso'; purpose: 'select' | 'fill'; start: Point; points: Point[] }
   | { mode: 'pan'; last: Point }
@@ -30,6 +32,8 @@ const LINE_DRAG_THRESHOLD = 4;
 export class PointerInput {
   private drag: Drag | null = null;
   private pointerId = -1;
+  /** 自由変形の操作中のセッション。あるあいだ、ドラッグは変形の操作になる */
+  transform: TransformSession | null = null;
   private stabilizer: Stabilizer | null = null;
   private lastEnd: Point | null = null;
   private lastEndDoc = store.doc;
@@ -55,7 +59,7 @@ export class PointerInput {
 
   /** ドラッグ中は、取り消しなどの編集の操作を受け付けない */
   get busy() {
-    return this.drag !== null;
+    return this.drag !== null || this.transform !== null;
   }
 
   /** 線を描いている間だけ使う */
@@ -135,6 +139,10 @@ export class PointerInput {
       } else {
         this.drag = { mode: 'pan', last: screen };
       }
+    } else if (this.transform) {
+      // 枠の中は移動、ハンドルは拡大縮小、外側は回転
+      this.transform.grab(this.docPoint(e), 10 / store.view.zoom);
+      this.drag = { mode: 'transform' };
     } else if (e.altKey || store.tool === 'eyedropper') {
       // Alt を押している間は、どのツールでも一時的にスポイトになる
       this.drag = { mode: 'pick' };
@@ -327,6 +335,9 @@ export class PointerInput {
       this.updateLine(drag, e);
     } else if (drag.mode === 'pick') {
       this.pick(e);
+    } else if (drag.mode === 'transform') {
+      this.transform?.drag(this.docPoint(e), e.shiftKey);
+      this.view.invalidate();
     } else if (drag.mode === 'move') {
       const p = this.docPoint(e);
       drag.session.setOffset(p.x - drag.start.x, p.y - drag.start.y);
@@ -347,6 +358,10 @@ export class PointerInput {
     const drag = this.drag;
     if (!drag || e.pointerId !== this.pointerId) return;
     this.drag = null;
+    if (drag.mode === 'transform') {
+      this.transform?.release();
+      return;
+    }
     if (drag.mode === 'shape') this.finishShape(drag);
     if (drag.mode === 'move') {
       const entry = drag.session.commit();

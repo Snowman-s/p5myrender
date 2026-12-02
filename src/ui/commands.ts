@@ -1,6 +1,7 @@
 /** メニュー・ボタン・ショートカットで共通の、画面の通知を伴う操作 */
 import type { PointerInput } from '../input/pointer';
 import { cropToSelection } from '../engine/crop';
+import { drawTransformUi, TransformSession } from '../engine/transform';
 import { canvasToPng, exportPng, renderDocument } from '../io/png';
 import { exportPsd } from '../io/psd';
 import { parsePsd } from '../io/psd-import';
@@ -24,11 +25,66 @@ function pickFile(accept = '.p5paint'): Promise<File> {
 }
 
 export class Commands {
+  private transformDoc: typeof store.doc | null = null;
+  private transformTool = store.tool;
+
   constructor(
     readonly view: CanvasView,
     readonly pointer: PointerInput,
     readonly p5: P5Controller,
-  ) {}
+  ) {
+    // 変形の途中で、ほかのツールに替えたり、ほかのレイヤーを選んだりしたら確定する。ドキュメントが替わったら捨てる
+    store.on('tool', () => { if (this.pointer.transform && store.tool !== this.transformTool) this.finishTransform(true); });
+    store.on('doc', () => {
+      const s = this.pointer.transform;
+      if (!s) return;
+      if (store.doc !== this.transformDoc || !store.doc.layers.includes(s.layer)) this.finishTransform(false);
+      else if (store.activeLayer !== s.layer) this.finishTransform(true);
+    });
+  }
+
+  get transforming() {
+    return this.pointer.transform !== null;
+  }
+
+  /** 選択範囲(なければレイヤー全体)の自由変形を始める。Enter で確定、Esc で取り消す */
+  startTransform() {
+    if (this.pointer.transform) return;
+    const layer = store.activeLayer;
+    if (layer.kind !== 'raster') return void toast('p5 レイヤーは変形できません。ラスタライズしてください');
+    if (!layer.visible) return void toast('非表示のレイヤーは変形できません');
+    const session = new TransformSession(layer, store.selection);
+    this.pointer.transform = session;
+    this.transformDoc = store.doc;
+    this.transformTool = store.tool;
+    store.transforming = true;
+    this.view.session = session;
+    this.view.overlay = (ctx, unit) => drawTransformUi(ctx, session, unit);
+    this.view.invalidate();
+    toast('ドラッグで移動、四隅と辺で拡大縮小、外側で回転(Shift で比率を保つ・15° 刻み)。Enter で確定、Esc で取り消し', 7000);
+  }
+
+  finishTransform(apply: boolean) {
+    const s = this.pointer.transform;
+    if (!s) return;
+    this.pointer.transform = null;
+    this.view.overlay = null;
+    store.transforming = false;
+    const valid = apply && store.doc === this.transformDoc && store.doc.layers.includes(s.layer);
+    const result = valid ? s.commit() : null;
+    this.view.endSession();
+    if (!result) return;
+    const before = store.selection;
+    const { entry } = result;
+    store.selection = result.selection;
+    actions.record({
+      label: entry.label,
+      bytes: entry.bytes,
+      undo: () => { entry.undo(); store.selection = before; },
+      redo: () => { entry.redo(); store.selection = result.selection; },
+    });
+    store.emit('pixels');
+  }
 
   clearLayer() {
     const layer = store.activeLayer;

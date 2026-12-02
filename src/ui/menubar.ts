@@ -27,6 +27,7 @@ export function createMenubar(commands: Commands): HTMLElement {
       null,
       ['合成画像をコピー(選択範囲があればその範囲)', 'Ctrl+C', () => void commands.copyImage()],
       ['選択範囲を切り取り', 'Ctrl+X', () => void commands.cutSelection()],
+      ['自由変形(選択範囲、なければレイヤー全体)', 'Ctrl+T', () => commands.startTransform()],
       ['画像を貼り付け', 'Ctrl+V', () => void commands.pasteFromClipboard()],
       null,
       ['レイヤーの消去', 'Del', () => commands.clearLayer()],

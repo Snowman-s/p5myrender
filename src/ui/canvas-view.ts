@@ -13,6 +13,8 @@ export class CanvasView {
   session: LayerPreview | null = null;
   /** カーソルの画面上の位置 */
   cursor: Point | null = null;
+  /** 自由変形の枠など、レイヤーの上に重ねて描くもの。unit は画面の 1px にあたる長さ */
+  overlay: ((ctx: CanvasRenderingContext2D, unit: number) => void) | null = null;
   /** ドラッグ中の選択範囲や投げなわの軌跡(ドキュメント座標) */
   outline: { points: Point[]; closed: boolean } | null = null;
 
@@ -146,6 +148,7 @@ export class CanvasView {
     const lineWidth = 1 / view.zoom;
     if (store.selection) drawOutline(ctx, store.selection.points, true, lineWidth);
     if (this.outline) drawOutline(ctx, this.outline.points, this.outline.closed, lineWidth);
+    this.overlay?.(ctx, lineWidth);
     ctx.restore();
 
     this.drawCursor(ctx);

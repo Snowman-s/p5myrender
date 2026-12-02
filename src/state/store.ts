@@ -54,6 +54,8 @@ class Store {
   fill: FillSettings = { tolerance: 16, reference: 'layer', grow: 1 };
   /** 投げなわ塗りで、塗る代わりに消す */
   lassoErase = false;
+  /** 自由変形の操作中(取り消しなど、画素を書き換える操作を受け付けない) */
+  transforming = false;
   /** 選択範囲。あれば描画・塗りつぶし・消去はその中だけに効く */
   selection: Selection | null = null;
   /** ラスターレイヤーを選んでいるときにエディタに出すコード */

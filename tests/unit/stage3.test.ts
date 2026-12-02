@@ -194,3 +194,65 @@ describe('ショートカットの割り当て', async () => {
     expect(k.resolveBindings({ 'tool.pen': 'Ctrl+Shift+KeyZ' }).get('Ctrl+Shift+KeyZ')).toBe('tool.pen');
   });
 });
+
+describe('自由変形の数式', async () => {
+  const t = await import('../../src/engine/transform');
+  const base = { cx: 100, cy: 50, sx: 1, sy: 1, rotation: 0 };
+  const near = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    expect(a.x).toBeCloseTo(b.x, 6);
+    expect(a.y).toBeCloseTo(b.y, 6);
+  };
+
+  it('変形なしなら、画像の四隅がそのまま位置になる', () => {
+    expect(t.corners(base, 40, 20)).toEqual([{ x: 80, y: 40 }, { x: 120, y: 40 }, { x: 120, y: 60 }, { x: 80, y: 60 }]);
+  });
+
+  it('90 度回すと、右上の隅が中心の右下に来る', () => {
+    // 中心からの差 (20, -10) が (10, 20) になる
+    near(t.corners({ ...base, rotation: Math.PI / 2 }, 40, 20)[1], { x: 110, y: 70 });
+  });
+
+  it('隅のハンドルを引くと、反対側の隅は動かない', () => {
+    const next = t.scaleByHandle(base, 40, 20, 2, { x: 160, y: 80 }, false);
+    near(t.corners(next, 40, 20)[0], { x: 80, y: 40 });
+    near(t.corners(next, 40, 20)[2], { x: 160, y: 80 });
+    expect([next.sx, next.sy]).toEqual([2, 2]);
+  });
+
+  it('辺のハンドルは、その向きにだけ伸び縮みする', () => {
+    const next = t.scaleByHandle(base, 40, 20, 5, { x: 160, y: 55 }, false);
+    expect([next.sx, next.sy]).toEqual([2, 1]);
+    near(t.corners(next, 40, 20)[0], { x: 80, y: 40 });
+  });
+
+  it('Shift で比率を保つ', () => {
+    const next = t.scaleByHandle(base, 40, 20, 2, { x: 160, y: 62 }, true);
+    expect(next.sx).toBeCloseTo(next.sy, 6);
+  });
+
+  it('回転していても、画像の向きに沿って拡大縮小し、反対側の隅は動かない', () => {
+    const rot = { ...base, rotation: Math.PI / 6 };
+    const anchor = t.corners(rot, 40, 20)[0];
+    // 反対側の隅から、画像の向きに沿って (2 × 40, 3 × 20) 進んだ点
+    const cos = Math.cos(rot.rotation);
+    const sin = Math.sin(rot.rotation);
+    const target = { x: anchor.x + 80 * cos - 60 * sin, y: anchor.y + 80 * sin + 60 * cos };
+    const next = t.scaleByHandle(rot, 40, 20, 2, target, false);
+    expect(next.sx).toBeCloseTo(2, 6);
+    expect(next.sy).toBeCloseTo(3, 6);
+    near(t.corners(next, 40, 20)[0], anchor);
+  });
+
+  it('ハンドル、枠の内側、外側で操作が決まる', () => {
+    expect(t.hitTest(base, 40, 20, { x: 120, y: 60 }, 3)).toEqual({ type: 'scale', handle: 2 });
+    expect(t.hitTest(base, 40, 20, { x: 100, y: 50 }, 3)).toEqual({ type: 'move' });
+    expect(t.hitTest(base, 40, 20, { x: 200, y: 50 }, 3)).toEqual({ type: 'rotate' });
+  });
+
+  it('回転は中心まわりで、Shift で 15 度刻みになる', () => {
+    const r = t.rotateBy(base, { x: 200, y: 50 }, { x: 100, y: 150 }, false);
+    expect(r.rotation).toBeCloseTo(Math.PI / 2, 6);
+    const snapped = t.rotateBy(base, { x: 200, y: 50 }, { x: 200, y: 62 }, true);
+    expect(snapped.rotation / (Math.PI / 12)).toBeCloseTo(Math.round(snapped.rotation / (Math.PI / 12)), 6);
+  });
+});

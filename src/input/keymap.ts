@@ -27,6 +27,7 @@ export const ACTIONS: ActionDef[] = [
   { id: 'edit.redo', label: 'やり直し', default: 'Ctrl+KeyY', editing: true },
   { id: 'edit.copy', label: '合成画像のコピー', default: 'Ctrl+KeyC', editing: true },
   { id: 'edit.cut', label: '選択範囲の切り取り', default: 'Ctrl+KeyX', editing: true },
+  { id: 'edit.transform', label: '自由変形(選択範囲、なければレイヤー全体)', default: 'Ctrl+KeyT', editing: true },
   { id: 'layer.new', label: '新規ラスターレイヤー', default: 'Ctrl+Shift+KeyN', editing: true },
   { id: 'layer.clear', label: 'レイヤー(選択範囲)の消去', default: 'Delete', editing: true },
   { id: 'select.all', label: '全選択', default: 'Ctrl+KeyA', editing: true },

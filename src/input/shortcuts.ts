@@ -37,6 +37,7 @@ export function installShortcuts(commands: Commands) {
     'edit.redo': redo,
     'edit.copy': () => (window.getSelection()?.toString() ? false : void commands.copyImage()),
     'edit.cut': () => void commands.cutSelection(),
+    'edit.transform': () => commands.startTransform(),
     'layer.new': addRasterLayer,
     'layer.clear': () => commands.clearLayer(),
     'select.all': selectAll,
@@ -69,6 +70,13 @@ export function installShortcuts(commands: Commands) {
       return;
     }
     if (isTyping(e.target)) return;
+
+    // 自由変形の確定と取り消し
+    if (commands.transforming && (e.key === 'Enter' || e.key === 'Escape')) {
+      e.preventDefault();
+      commands.finishTransform(e.key === 'Enter');
+      return;
+    }
 
     if (e.code === 'Space') {
       e.preventDefault();
