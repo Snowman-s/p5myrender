@@ -2,7 +2,7 @@
 
 ペイントツールに、生の p5.js コードを実行してレイヤーにする機能を組み込んだアプリです。仕様は [SPEC.md](SPEC.md)、今の実装範囲は [STATUS.md](STATUS.md) にあります。
 
-**試作段階です。プロジェクトの保存はまだありません。** 残したい絵は「ファイル」メニューから PNG で書き出してください。
+**試作段階です。** 絵は Ctrl+S で `.p5paint`(中身は zip)に保存でき、変更の 2 秒後に IndexedDB へ自動保存します。PNG と PSD の書き出し、PSD の読み込み、クリップボードへのコピーと貼り付け、画像のドラッグ&ドロップに対応しています。キー操作の一覧は「ヘルプ」、変更は「編集 > 設定…」です。
 
 ## 起動
 
@@ -17,7 +17,7 @@ npm run dev          # ブラウザ版(http://localhost:5173)
 ## テスト
 
 ```
-npm test             # 単体テスト
+npx vitest run --pool=vmThreads   # 単体テスト(`npm test` は、Node 25 の環境では既定のプールで失敗します。STATUS.md を参照)
 npm run test:e2e     # 画面を操作するテスト(手元の Microsoft Edge を使う)
 ```
 
@@ -35,12 +35,12 @@ node tests/tauri-smoke.mjs
 
 ## 止まらないコードについて
 
-`while(true)` のようなコードは 15 秒で時間切れになります。デスクトップ版では、sandbox の iframe を別プロセスにする設定(`src-tauri/tauri.conf.json` の `additionalBrowserArgs`)で本体が固まらないようにしています。この挙動は WebView2 の実装に依存するので、環境や版によっては固まる可能性があります。
+`while(true)` のようなコードは、既定では 15 秒(「編集 > 設定…」で変更できます)で時間切れになります。デスクトップ版では、sandbox の iframe を別プロセスにする設定(`src-tauri/tauri.conf.json` の `additionalBrowserArgs`)で本体が固まらないようにしています。この挙動は WebView2 の実装に依存するので、環境や版によっては固まる可能性があります。
 
 ## ライセンス
 
 - [p5.js](https://github.com/processing/p5.js) 2.4.0 は LGPL-2.1 です。改変していない `p5.min.js` とライセンス文を `public/vendor/p5/2.4.0/` に同梱しています。ソースは上記のリポジトリ、または npm の `p5@2.4.0` から入手できます。
-- CodeMirror、ag-psd、fflate は MIT です(ag-psd と fflate は、この版ではまだ使っていません)。
+- CodeMirror、ag-psd、fflate は MIT です(ag-psd は PSD の読み書き、fflate は `.p5paint` の zip に使っています)。
 
 ## p5.js への手当て
 
