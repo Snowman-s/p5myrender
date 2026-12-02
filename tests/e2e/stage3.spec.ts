@@ -458,3 +458,18 @@ test('F-COL-5 透明色: ペン・塗りつぶし・投げなわ塗りが、塗�
   await click(page, 100, 100);
   expect(await state(page, (s) => s.transparent)).toBe(false);
 });
+
+test('T-HIS-1 1920×1080 で 300 本の線を描いても、履歴は上限を超えず古いものから捨てられる', async ({ page }) => {
+  test.setTimeout(120000);
+  await setSetting(page, 'pen', { size: 30, pressureSize: false });
+  for (let i = 0; i < 300; i++) {
+    await drag(page, [[100 + (i % 30) * 50, 100 + Math.floor(i / 30) * 80], [180 + (i % 30) * 50, 160 + Math.floor(i / 30) * 80]], 2);
+  }
+  const h = await state(page, (s) => ({ count: s.history.undoCount, bytes: s.history.totalBytes }));
+  expect(h.count).toBe(200);
+  expect(h.bytes).toBeLessThanOrEqual(512 * 1024 * 1024);
+  // 取り消せるだけ取り消すと、古い 100 本は残る(履歴から捨てられている)
+  for (let i = 0; i < 200; i++) await page.keyboard.press('Control+z');
+  expect((await pixel(page, 140, 130))[3]).toBe(255);
+  expect((await pixel(page, 140 + 29 * 50 - 0, 130 + 9 * 80))[3]).toBe(0);
+});
