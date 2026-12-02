@@ -1,6 +1,7 @@
 import { Autosave, loadAutosave } from './io/autosave';
 import * as project from './io/project';
 import { PointerInput } from './input/pointer';
+import { installFileDrop } from './input/file-drop';
 import { installShortcuts } from './input/shortcuts';
 import { renderDocument } from './io/png';
 import { P5Controller } from './p5runner/controller';
@@ -28,6 +29,7 @@ document.getElementById('app')!.append(
   h('aside', { class: 'right' }, createLayerPanel(commands)),
 );
 installShortcuts(commands);
+installFileDrop(commands);
 
 const restored = (() => {
   let resolve!: () => void;

@@ -110,3 +110,60 @@ test('画像でないクリップボードは無視する', async ({ page }) => 
   });
   expect(await layerCount(page)).toBe(before);
 });
+
+/** ファイルをドロップしたときのイベントを届ける。ドロップが受け付けられたか(ブラウザの既定の動作を止めたか)を返す */
+async function drop(page: Page, files: { name: string; type: string; bytes: number[] }[]) {
+  return page.evaluate((list) => {
+    const data = new DataTransfer();
+    for (const f of list) data.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: f.type }));
+    const target = document.querySelector('.view-canvas')!;
+    const over = new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true });
+    target.dispatchEvent(over);
+    const dropped = new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true });
+    target.dispatchEvent(dropped);
+    return [over.defaultPrevented, dropped.defaultPrevented];
+  }, files);
+}
+
+test('画像ファイルをドロップすると新規レイヤーになる', async ({ page }) => {
+  const before = await layerCount(page);
+  const png = await makePng(page, 30, 20, '#ff8800');
+  expect(await drop(page, [{ name: 'a.png', type: 'image/png', bytes: png }])).toEqual([true, true]);
+  await expect.poll(() => layerCount(page)).toBe(before + 1);
+  expect(await pixel(page, 0, 0)).toEqual([255, 136, 0, 255]);
+  await page.keyboard.press('Control+z');
+  expect(await layerCount(page)).toBe(before);
+});
+
+test('複数の画像は 1 枚ずつレイヤーになり、画像でないものは無視する', async ({ page }) => {
+  const before = await layerCount(page);
+  const red = await makePng(page, 10, 10, '#ff0000');
+  const blue = await makePng(page, 10, 10, '#0000ff');
+  await drop(page, [
+    { name: 'a.png', type: 'image/png', bytes: red },
+    { name: 'memo.txt', type: 'text/plain', bytes: [104, 105] },
+    { name: 'b.png', type: 'image/png', bytes: blue },
+  ]);
+  await expect.poll(() => layerCount(page)).toBe(before + 2);
+  // 最後のファイルが一番上で、選択される
+  expect(await pixel(page, 5, 5)).toEqual([0, 0, 255, 255]);
+  await expect(page.locator('.toast')).toContainText('無視しました');
+});
+
+test('画像でないファイルだけのドロップは、受け付けたうえで通知する(ブラウザに開かせない)', async ({ page }) => {
+  const before = await layerCount(page);
+  expect(await drop(page, [{ name: 'memo.txt', type: 'text/plain', bytes: [104, 105] }])).toEqual([true, true]);
+  await expect(page.locator('.toast')).toContainText('画像ファイルです');
+  expect(await layerCount(page)).toBe(before);
+});
+
+test('ファイル以外のドラッグ(レイヤーの並べ替えなど)には干渉しない', async ({ page }) => {
+  const prevented = await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'L1');
+    const e = new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true });
+    document.querySelector('.view-canvas')!.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+});
