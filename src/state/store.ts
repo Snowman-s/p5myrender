@@ -25,6 +25,8 @@ class Store {
   view: View = initialView();
   tool: ToolId = 'pen';
   color = '#000000';
+  /** 描画色のアルファ(0〜1)。ペンの不透明度は別に持たず、これを使う */
+  alpha = 1;
   /** 設定はツールごとに別々に持つ */
   settings: Record<'pen' | 'eraser', PaintSettings> = {
     pen: { size: 8, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.2 },

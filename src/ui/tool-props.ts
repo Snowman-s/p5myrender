@@ -1,6 +1,8 @@
 /** ツール一覧と、ツールの設定・描画色 */
 import type { PaintSettings } from '../engine/paint-session';
+import { formatColor, hexToRgb, parseColor, rgbToHex } from '../state/color';
 import { store, type ToolId } from '../state/store';
+import { createColorWheel } from './color-wheel';
 import { h, iconButton } from './dom';
 
 const MAX_SIZE = 1000;
@@ -39,14 +41,36 @@ const fromSlider = (v: number) => Math.round(1 + (v / 1000) ** 2 * (MAX_SIZE - 1
 
 export function createToolProps(): HTMLElement {
   const root = h('section', { class: 'tool-props' });
-  const colorPick = h('input', { type: 'color', 'aria-label': '描画色', oninput: () => setColor(colorPick.value) });
+  const wheel = createColorWheel((hex) => setColor(hex));
+  const channel = (label: string, max: number, write: (v: number) => void) => {
+    const input = h('input', {
+      type: 'number', min: 0, max, step: 1, 'aria-label': label,
+      onchange: () => {
+        const v = Math.round(Number(input.value));
+        if (Number.isFinite(v)) write(Math.min(max, Math.max(0, v)));
+        else update();
+      },
+    });
+    return { input, label: h('label', { class: 'channel' }, h('span', {}, label), input) };
+  };
+  const rgbWrite = (i: 0 | 1 | 2) => (v: number) => {
+    const rgb = hexToRgb(store.color);
+    rgb[i] = v;
+    setColor(rgbToHex(...rgb));
+  };
+  const chR = channel('R', 255, rgbWrite(0));
+  const chG = channel('G', 255, rgbWrite(1));
+  const chB = channel('B', 255, rgbWrite(2));
+  const chA = channel('A', 255, (v) => { store.alpha = v / 255; store.emit('tool'); });
+  const swatch = h('div', { class: 'swatch', 'aria-hidden': 'true' }, h('div', {}));
+  // #rrggbb のほか、アルファ付きの #rrggbbaa も受け付ける
   const hex = h('input', {
-    type: 'text', class: 'hex', maxlength: 7, 'aria-label': '色(16進数)', spellcheck: 'false',
+    type: 'text', class: 'hex', maxlength: 9, 'aria-label': '色(16進数)', spellcheck: 'false',
     onchange: () => {
-      const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.value.trim());
-      if (!m) { hex.value = store.color; return; }
-      const v = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
-      setColor(`#${v.toLowerCase()}`);
+      const c = parseColor(hex.value);
+      if (!c) { update(); return; }
+      if (c.alpha !== null) store.alpha = c.alpha;
+      setColor(c.hex);
     },
   });
   function setColor(color: string) {
@@ -57,7 +81,9 @@ export function createToolProps(): HTMLElement {
   const body = h('div', {});
   root.append(
     h('h2', {}, '描画色'),
-    h('div', { class: 'color-row' }, colorPick, hex),
+    wheel.el,
+    h('div', { class: 'channels' }, chR.label, chG.label, chB.label, chA.label),
+    h('div', { class: 'color-row' }, swatch, hex),
     body,
   );
 
@@ -108,7 +134,8 @@ export function createToolProps(): HTMLElement {
     body.append(
       h('h2', {}, tool === 'pen' ? 'ペン' : '消しゴム'),
       slider('サイズ', () => s.size, (v) => { s.size = v; }, { min: 1, max: MAX_SIZE, unit: ' px', key: 'size', to: toSlider, from: fromSlider }),
-      slider('不透明度', opacity.read, opacity.write, { min: 1, max: 100, unit: ' %', key: 'opacity' }),
+      // ペンの不透明度は描画色のアルファで決まる
+      ...(tool === 'eraser' ? [slider('強さ', opacity.read, opacity.write, { min: 1, max: 100, unit: ' %', key: 'opacity' })] : []),
       ...(tool === 'eraser' ? [slider('硬さ', hard.read, hard.write, { min: 0, max: 100, unit: ' %', key: 'hardness' })] : []),
       h('label', { class: 'check' }, pressure, '筆圧でサイズ'),
       slider('最小サイズ', min.read, min.write, { min: 0, max: 100, unit: ' %', key: 'minSize' }),
@@ -118,8 +145,14 @@ export function createToolProps(): HTMLElement {
   function update() {
     if (shownTool !== store.tool) build((shownTool = store.tool));
     sync.forEach((fn) => fn());
-    colorPick.value = store.color;
-    if (document.activeElement !== hex) hex.value = store.color;
+    wheel.set(store.color);
+    const [r, g, b] = hexToRgb(store.color);
+    const a = Math.round(store.alpha * 255);
+    for (const [ch, v] of [[chR, r], [chG, g], [chB, b], [chA, a]] as const) {
+      if (document.activeElement !== ch.input) ch.input.value = String(v);
+    }
+    (swatch.firstElementChild as HTMLElement).style.background = `rgba(${r},${g},${b},${store.alpha})`;
+    if (document.activeElement !== hex) hex.value = formatColor(store.color, store.alpha);
   }
   store.on('tool', update);
   update();

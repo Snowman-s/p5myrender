@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatColor, hsvToRgb, parseColor, rgbToHsv } from '../../src/state/color';
 import { StrokeSampler } from '../../src/engine/stroke';
 import {
   docToScreen, fitView, flipAt, initialView, rotateAt, screenToDoc, zoomAt, type View,
@@ -145,5 +146,22 @@ describe('p5 のコードの前処理', () => {
     expect(toUserLine(6, 1, 'a\nb\nc\nd\ne\nf')).toBe(5);
     expect(toUserLine(4, 1, 'a\nb')).toBe(2);
     expect(toUserLine(undefined, 1, 'a')).toBeUndefined();
+  });
+});
+
+describe('色の変換', () => {
+  it('HSV と RGB が往復で一致する', () => {
+    for (const rgb of [[255, 0, 0], [12, 200, 77], [0, 0, 0], [255, 255, 255], [128, 128, 128]] as const) {
+      expect(hsvToRgb(rgbToHsv(...rgb))).toEqual([...rgb]);
+    }
+  });
+  it('#rrggbbaa からアルファを取り出す', () => {
+    expect(parseColor('#ff000080')).toEqual({ hex: '#ff0000', alpha: 128 / 255 });
+    expect(parseColor('f00')).toEqual({ hex: '#ff0000', alpha: null });
+    expect(parseColor('#12345')).toBeNull();
+  });
+  it('アルファが 1 のときは 6 桁で表す', () => {
+    expect(formatColor('#ff0000', 1)).toBe('#ff0000');
+    expect(formatColor('#ff0000', 128 / 255)).toBe('#ff000080');
   });
 });

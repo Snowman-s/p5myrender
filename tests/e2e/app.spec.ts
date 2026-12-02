@@ -68,7 +68,12 @@ const layerCount = (page: Page) => page.evaluate(() => (window as any).__app.sto
 async function setSetting(page: Page, tool: 'pen' | 'eraser', patch: Record<string, unknown>) {
   await page.evaluate(([t, p]) => {
     const { store } = (window as any).__app;
-    Object.assign(store.settings[t as string], p);
+    const { opacity, ...rest } = p as Record<string, unknown>;
+    Object.assign(store.settings[t as string], rest);
+    // ペンの不透明度は描画色のアルファが担う
+    if (opacity !== undefined) {
+      if (t === 'pen') store.alpha = opacity; else store.settings[t as string].opacity = opacity;
+    }
     store.emit('tool');
   }, [tool, patch] as const);
 }
@@ -137,6 +142,31 @@ test('描いている途中でもプレビューが合成に反映される', as
   expect((await pixel(page, 600, 400))[3]).toBe(0);
   await page.mouse.up();
   expect((await pixel(page, 600, 400))[3]).toBe(255);
+});
+
+test('カラーサークルと RGBA 入力で描画色を決める', async ({ page }) => {
+  const wheel = page.getByLabel('カラーサークル');
+  const box = (await wheel.boundingBox())!;
+  // 四角の右上は彩度・明度が最大。そのうえで輪の右端(色相 0 度)を押すと赤になる
+  await page.mouse.click(box.x + box.width / 2 + 44, box.y + box.height / 2 - 44);
+  await page.mouse.click(box.x + box.width - 9, box.y + box.height / 2);
+  const state = () => page.evaluate(() => { const { store } = (window as any).__app; return [store.color, store.alpha]; });
+  expect((await state())[0]).toBe('#ff0000');
+  await page.getByLabel('色(16進数)').fill('#00ff0080');
+  await page.getByLabel('色(16進数)').press('Enter');
+  expect(await state()).toEqual(['#00ff00', 128 / 255]);
+  await page.getByLabel('A', { exact: true }).fill('255');
+  await page.getByLabel('A', { exact: true }).press('Enter');
+  await page.getByLabel('B', { exact: true }).fill('51');
+  await page.getByLabel('B', { exact: true }).press('Enter');
+  expect(await state()).toEqual(['#00ff33', 1]);
+  // 半透明の色で描くと、描いた画素のアルファが色のアルファになる
+  await page.getByLabel('A', { exact: true }).fill('128');
+  await page.getByLabel('A', { exact: true }).press('Enter');
+  await setSetting(page, 'pen', { size: 40 });
+  await stroke(page, [[300, 300], [900, 300]]);
+  const [, , , a] = await pixel(page, 600, 300);
+  expect(a).toBe(128);
 });
 
 test('消しゴム', async ({ page }) => {

@@ -96,7 +96,9 @@ export class PointerInput {
     }
     const erase = tool === 'eraser';
     const label = erase ? '消しゴム' : 'ペン';
-    this.view.session = new PaintSession(layer, { ...store.settings[tool] }, erase, store.color);
+    const settings = { ...store.settings[tool] };
+    if (!erase) settings.opacity = store.alpha;
+    this.view.session = new PaintSession(layer, settings, erase, store.color);
     const point = this.strokePoint(e);
     if (this.lastEndDoc !== store.doc) this.lastEnd = null;
 
