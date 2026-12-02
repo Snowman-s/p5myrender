@@ -12,6 +12,7 @@ export function createMenubar(commands: Commands): HTMLElement {
     ['ファイル', [
       ['新規作成…', '', () => newDocumentDialog(commands)],
       ['開く…', 'Ctrl+O', () => void commands.open()],
+      ['PSD を開く…', '', () => void commands.openPsd()],
       ['保存', 'Ctrl+S', () => void commands.save()],
       ['名前を付けて保存…', 'Ctrl+Shift+S', () => void commands.save(true)],
       null,

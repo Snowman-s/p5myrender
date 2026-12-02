@@ -2,6 +2,7 @@
 import type { PointerInput } from '../input/pointer';
 import { exportPng } from '../io/png';
 import { exportPsd } from '../io/psd';
+import { parsePsd } from '../io/psd-import';
 import { parseProject, serializeProject } from '../io/project';
 import type { P5Controller } from '../p5runner/controller';
 import * as actions from '../state/actions';
@@ -10,11 +11,11 @@ import type { CanvasView } from './canvas-view';
 import { toast } from './toast';
 
 /** ファイルを選ぶ手段がブラウザに無いときの代わり */
-function pickFile(): Promise<File> {
+function pickFile(accept = '.p5paint'): Promise<File> {
   return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.p5paint';
+    input.accept = accept;
     input.onchange = () => (input.files?.[0] ? resolve(input.files[0]) : reject(new DOMException('', 'AbortError')));
     input.oncancel = () => reject(new DOMException('', 'AbortError'));
     input.click();
@@ -129,6 +130,29 @@ export class Commands {
     store.file = { name: file.name, handle };
     this.view.fit();
     toast(`${file.name} を開きました`);
+  }
+
+  /** PSD を新しいドキュメントとして開く */
+  async openPsd() {
+    if (!this.confirmDiscard()) return;
+    try {
+      const file = await pickFile('.psd');
+      const { doc, warnings } = parsePsd(new Uint8Array(await file.arrayBuffer()));
+      this.p5.abortAll();
+      actions.openDocument(doc);
+      // どのファイルにも保存されていない状態なので、閉じる前の警告を出す
+      store.file = null;
+      store.dirty = true;
+      this.view.fit();
+      const shown = warnings.slice(0, 3).join(' / ');
+      toast(
+        warnings.length ? `${file.name} を開きました(注意 ${warnings.length} 件: ${shown}${warnings.length > 3 ? ' ほか' : ''})` : `${file.name} を開きました`,
+        warnings.length ? 10000 : 3500,
+      );
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return;
+      toast(`読み込みに失敗しました: ${e instanceof Error ? e.message : e}`, 8000);
+    }
   }
 
   exportPsd() {
