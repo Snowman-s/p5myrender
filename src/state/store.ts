@@ -4,7 +4,9 @@ import type { PaintSettings } from '../engine/paint-session';
 import { initialView, type View } from '../engine/view';
 import { createDoc, type Doc } from './document';
 import { History } from './history';
+import { isFolder, type Layer, type LayerNode } from './layer';
 import type { Selection } from './selection';
+import { locate } from './tree';
 
 export type ToolId =
   | 'pen' | 'brush' | 'eraser' | 'fill' | 'lasso' | 'eyedropper' | 'selectRect' | 'selectLasso' | 'move' | 'hand';
@@ -95,8 +97,15 @@ class Store {
     this.emit('tool');
   }
 
-  get activeLayer() {
-    return this.doc.layers.find((l) => l.id === this.doc.activeLayerId) ?? this.doc.layers[this.doc.layers.length - 1];
+  /** 選択中の項目。フォルダーのこともある */
+  get activeNode(): LayerNode {
+    return locate(this.doc.layers, this.doc.activeLayerId)?.node ?? this.doc.layers[this.doc.layers.length - 1];
+  }
+
+  /** 選択中のレイヤー。フォルダーを選んでいるときは null(描画などの対象にならない) */
+  get activeLayer(): Layer | null {
+    const n = this.activeNode;
+    return isFolder(n) ? null : n;
   }
 }
 

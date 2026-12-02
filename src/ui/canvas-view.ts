@@ -4,6 +4,7 @@ import type { LayerPreview } from '../engine/move-session';
 import { centerView, fitView, flipAt, rotateAt, viewMatrix, zoomAt, type Point } from '../engine/view';
 import { context2d, makeCanvas, type Layer, type MaskTarget } from '../state/layer';
 import { isStrokeTool, store } from '../state/store';
+import { topIndex } from '../state/tree';
 import { h } from './dom';
 
 export class CanvasView {
@@ -92,7 +93,8 @@ export class CanvasView {
     // マスクを編集しているときは、プレビューはレイヤーではなくマスクの代わりになる
     const real = session ? (session.layer as Partial<MaskTarget>).owner ?? session.layer : null;
     const editingMask = !!session && real !== session.layer;
-    const index = real ? doc.layers.indexOf(real) : -1;
+    // フォルダーの中のレイヤーは、一番外のフォルダーの位置で、下の絵を取っておく
+    const index = real ? topIndex(doc.layers, real) : -1;
     if (!session || index < 0) {
       composite(ctx, doc.layers, paper);
       return;

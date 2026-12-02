@@ -2,9 +2,10 @@
 import { drawLayers, CANVAS_BLEND } from '../engine/compositor';
 import { clampRect, editRegion, pixelEntry } from '../engine/pixel-entry';
 import { makeSelection, Selection } from './selection';
-import { createDoc, createLayer, MAX_SIDE, nextName, type Doc } from './document';
+import { createDoc, createFolder, createLayer, MAX_SIDE, nextName, type Doc } from './document';
 import type { HistoryEntry } from './history';
-import { context2d, makeCanvas, maskTarget, type Layer, type P5Info } from './layer';
+import { context2d, isFolder, makeCanvas, maskTarget, type Folder, type Layer, type LayerNode, type P5Info } from './layer';
+import { isInside, leaves, locate, restoreTree, snapshotTree } from './tree';
 import { store } from './store';
 
 export function record(entry: HistoryEntry) {
@@ -67,34 +68,52 @@ export function resizeDocument(mode: 'canvas' | 'scale', width: number, height: 
   if (width > MAX_SIDE || height > MAX_SIDE) return `1 辺の上限は ${MAX_SIDE}px です`;
   if (width === doc.width && height === doc.height) return '大きさが変わりません';
 
-  const before = { width: doc.width, height: doc.height, canvases: doc.layers.map((l) => l.canvas), selection: store.selection };
+  const layers = leaves(doc.layers);
+  type Images = { canvas: HTMLCanvasElement; mask?: HTMLCanvasElement }[];
+  const before = {
+    width: doc.width, height: doc.height, selection: store.selection,
+    images: layers.map((l): Images[number] => ({ canvas: l.canvas, mask: l.mask })),
+  };
   const dx = Math.round((width - doc.width) * anchor.x);
   const dy = Math.round((height - doc.height) * anchor.y);
-  const canvases = doc.layers.map((l) => {
+  const convert = (src: HTMLCanvasElement) => {
     const next = makeCanvas(width, height);
     const ctx = context2d(next);
     if (mode === 'scale') {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(l.canvas, 0, 0, width, height);
+      ctx.drawImage(src, 0, 0, width, height);
     } else {
-      ctx.drawImage(l.canvas, dx, dy);
+      ctx.drawImage(src, dx, dy);
     }
     return next;
-  });
-  const apply = (w: number, h: number, list: HTMLCanvasElement[], selection: typeof store.selection) => {
+  };
+  // マスクもレイヤーと同じ大きさ・位置にそろえる。広げた分は、あとで描いた絵が隠れないように「見える」にする
+  const convertMask = (src: HTMLCanvasElement) => {
+    if (mode === 'scale') return convert(src);
+    const next = makeCanvas(width, height);
+    const ctx = context2d(next);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.clearRect(dx, dy, src.width, src.height);
+    ctx.drawImage(src, dx, dy);
+    return next;
+  };
+  const images: Images = before.images.map((b) => ({ canvas: convert(b.canvas), mask: b.mask && convertMask(b.mask) }));
+  const apply = (w: number, h: number, list: Images, selection: typeof store.selection) => {
     doc.width = w;
     doc.height = h;
-    doc.layers.forEach((l, i) => { l.canvas = list[i]; });
+    layers.forEach((l, i) => { l.canvas = list[i].canvas; l.mask = list[i].mask; });
     store.selection = selection;
   };
-  apply(width, height, canvases, null);
+  apply(width, height, images, null);
+  const count = before.images.reduce((n, b) => n + (b.mask ? 2 : 1), 0);
   record({
     label: mode === 'scale' ? '画像の拡大縮小' : 'キャンバスサイズの変更',
     // 変更前と変更後の両方の画像を保持する
-    bytes: doc.layers.length * (before.width * before.height + width * height) * 4,
-    undo: () => apply(before.width, before.height, before.canvases, before.selection),
-    redo: () => apply(width, height, canvases, null),
+    bytes: count * (before.width * before.height + width * height) * 4,
+    undo: () => apply(before.width, before.height, before.images, before.selection),
+    redo: () => apply(width, height, images, null),
   });
   changed();
   return null;
@@ -107,19 +126,21 @@ export function selectLayer(id: string) {
   store.emit('doc');
 }
 
-/** レイヤーの追加・削除・並べ替えを、並びの入れ替えとして記録する */
+/** レイヤーの追加・削除・並べ替えを、並び(フォルダーの中を含む)の入れ替えとして記録する */
 function structural(label: string, mutate: (doc: Doc) => void) {
   const doc = store.doc;
-  const before = { layers: [...doc.layers], active: doc.activeLayerId };
+  const before = { tree: snapshotTree(doc.layers), active: doc.activeLayerId };
+  const beforeLeaves = leaves(doc.layers);
   mutate(doc);
-  const after = { layers: [...doc.layers], active: doc.activeLayerId };
+  const after = { tree: snapshotTree(doc.layers), active: doc.activeLayerId };
+  const afterLeaves = leaves(doc.layers);
   // 片方にしかないレイヤーの画像は、履歴だけが保持することになる
   const held = [
-    ...before.layers.filter((l) => !after.layers.includes(l)),
-    ...after.layers.filter((l) => !before.layers.includes(l)),
-  ].length;
+    ...beforeLeaves.filter((l) => !afterLeaves.includes(l)),
+    ...afterLeaves.filter((l) => !beforeLeaves.includes(l)),
+  ].reduce((n, l) => n + (l.mask ? 2 : 1), 0);
   const restore = (s: typeof before) => {
-    doc.layers = [...s.layers];
+    doc.layers = restoreTree(s.tree);
     doc.activeLayerId = s.active;
   };
   record({
@@ -131,10 +152,34 @@ function structural(label: string, mutate: (doc: Doc) => void) {
   changed();
 }
 
-function insertAboveActive(doc: Doc, layer: Layer) {
-  const at = doc.layers.findIndex((l) => l.id === doc.activeLayerId);
-  doc.layers.splice(at + 1, 0, layer);
-  doc.activeLayerId = layer.id;
+/** 選択中のレイヤーのすぐ上に入れる。フォルダーを選んでいるときは、そのフォルダーの中の一番上に入れる */
+function insertAboveActive(doc: Doc, node: LayerNode) {
+  const at = locate(doc.layers, doc.activeLayerId);
+  if (at && isFolder(at.node)) {
+    at.node.children.push(node);
+    at.node.open = true;
+  } else if (at) {
+    at.siblings.splice(at.index + 1, 0, node);
+  } else {
+    doc.layers.push(node);
+  }
+  doc.activeLayerId = node.id;
+}
+
+export function addFolder() {
+  structural('フォルダー追加', (doc) => insertAboveActive(doc, createFolder(nextName(doc, 'フォルダー'))));
+}
+
+/** 選択中の項目を、新しいフォルダーに入れる(フォルダーは元の位置に置く) */
+export function wrapInFolder() {
+  const id = store.doc.activeLayerId;
+  structural('フォルダーに入れる', (doc) => {
+    const at = locate(doc.layers, id);
+    if (!at) return;
+    const folder = createFolder(nextName(doc, 'フォルダー'));
+    folder.children = [at.node];
+    at.siblings.splice(at.index, 1, folder);
+  });
 }
 
 export function addRasterLayer() {
@@ -166,42 +211,95 @@ export function addP5Layer(code = store.draftCode): Layer {
   return layer;
 }
 
+function copyNode(doc: Doc, src: LayerNode, name = src.name): LayerNode {
+  if (isFolder(src)) {
+    const folder = createFolder(name);
+    Object.assign(folder, { visible: src.visible, opacity: src.opacity, blend: src.blend, open: src.open });
+    folder.children = src.children.map((c) => copyNode(doc, c));
+    return folder;
+  }
+  const copy = createLayer(doc, name, src.p5 && { ...src.p5 });
+  context2d(copy.canvas).drawImage(src.canvas, 0, 0);
+  if (src.mask) {
+    copy.mask = makeCanvas(doc.width, doc.height);
+    context2d(copy.mask).drawImage(src.mask, 0, 0);
+  }
+  Object.assign(copy, {
+    visible: src.visible, opacity: src.opacity, blend: src.blend,
+    clip: src.clip, lockAlpha: src.lockAlpha,
+  });
+  return copy;
+}
+
+/** 選択中の項目を複製して、すぐ上に置く。フォルダーは中身ごと複製する */
 export function duplicateLayer() {
-  const src = store.activeLayer;
+  const id = store.doc.activeLayerId;
   structural('レイヤー複製', (doc) => {
-    const copy = createLayer(doc, `${src.name} のコピー`, src.p5 && { ...src.p5 });
-    context2d(copy.canvas).drawImage(src.canvas, 0, 0);
-    if (src.mask) {
-      copy.mask = makeCanvas(doc.width, doc.height);
-      context2d(copy.mask).drawImage(src.mask, 0, 0);
-    }
-    Object.assign(copy, {
-      visible: src.visible, opacity: src.opacity, blend: src.blend,
-      clip: src.clip, lockAlpha: src.lockAlpha,
-    });
-    insertAboveActive(doc, copy);
+    const at = locate(doc.layers, id);
+    if (!at) return;
+    const copy = copyNode(doc, at.node, `${at.node.name} のコピー`);
+    at.siblings.splice(at.index + 1, 0, copy);
+    doc.activeLayerId = copy.id;
   });
 }
 
-export function deleteLayer() {
-  if (store.doc.layers.length <= 1) return false;
-  const id = store.activeLayer.id;
-  structural('レイヤー削除', (doc) => {
-    const at = doc.layers.findIndex((l) => l.id === id);
-    doc.layers.splice(at, 1);
-    doc.activeLayerId = doc.layers[Math.max(0, at - 1)].id;
+/** 選択中の項目を削除する(フォルダーは中身ごと)。消したレイヤーを返す。画像のあるレイヤーが 1 つも残らないなら断って null */
+export function deleteLayer(): Layer[] | null {
+  const at = locate(store.doc.layers, store.doc.activeLayerId);
+  if (!at) return null;
+  const removed = isFolder(at.node) ? leaves(at.node.children) : [at.node];
+  if (leaves(store.doc.layers).length - removed.length < 1) return null;
+  structural(isFolder(at.node) ? 'フォルダー削除' : 'レイヤー削除', (doc) => {
+    at.siblings.splice(at.index, 1);
+    const next = at.siblings[Math.max(0, at.index - 1)] ?? at.parent ?? doc.layers[doc.layers.length - 1];
+    doc.activeLayerId = next.id;
+  });
+  return removed;
+}
+
+/** 移動先。parent のフォルダー(null は一番外)の index の位置に入れる。index は、動かす項目を抜く前の並びで数える */
+export interface Destination { parent: Folder | null; index: number }
+
+/** 項目を動かす。フォルダーを自分の中に入れるような移動は断る */
+export function moveNode(id: string, dest: Destination): boolean {
+  const doc = store.doc;
+  const at = locate(doc.layers, id);
+  if (!at) return false;
+  const node = at.node;
+  if (dest.parent && (dest.parent === node || (isFolder(node) && isInside(node, dest.parent)))) return false;
+  const target = dest.parent ? dest.parent.children : doc.layers;
+  let index = Math.max(0, Math.min(target.length, dest.index));
+  if (target === at.siblings && index > at.index) index--;
+  if (target === at.siblings && index === at.index) return false;
+  structural('レイヤー並べ替え', () => {
+    at.siblings.splice(at.index, 1);
+    target.splice(index, 0, node);
+    if (dest.parent) dest.parent.open = true;
   });
   return true;
 }
 
-export function moveLayer(id: string, toIndex: number) {
-  const from = store.doc.layers.findIndex((l) => l.id === id);
-  const to = Math.max(0, Math.min(store.doc.layers.length - 1, toIndex));
-  if (from < 0 || from === to) return;
-  structural('レイヤー並べ替え', (doc) => {
-    const [l] = doc.layers.splice(from, 1);
-    doc.layers.splice(to, 0, l);
-  });
+/**
+ * 1 つ上(dir = 1)か下(-1)へ動かす。同じフォルダーの中で隣と入れ替え、端ではフォルダーの外に出る。
+ * 隣のフォルダーには入らず、フォルダーごと飛び越える
+ */
+export function stepNode(id: string, dir: 1 | -1): boolean {
+  const doc = store.doc;
+  const at = locate(doc.layers, id);
+  if (!at) return false;
+  const next = at.index + dir;
+  if (next >= 0 && next < at.siblings.length) {
+    return moveNode(id, { parent: at.parent, index: dir > 0 ? next + 1 : next });
+  }
+  if (!at.parent) return false;
+  const outer = locate(doc.layers, at.parent.id)!;
+  return moveNode(id, { parent: outer.parent, index: dir > 0 ? outer.index + 1 : outer.index });
+}
+
+/** フォルダーの開閉。表示だけの変更なので、取り消しの対象にしない */
+export function setFolderOpen(folder: Folder, open: boolean) {
+  folder.open = open;
+  store.emit('doc');
 }
 
 /** マスクを掛けたレイヤーの画像(マスクが無ければ、画像そのもの) */
@@ -218,9 +316,12 @@ function maskedImage(layer: Layer): HTMLCanvasElement {
 /** 下のレイヤーに結合する。できないときは理由を返す */
 export function mergeDown(): string | null {
   const upper = store.activeLayer;
-  const at = store.doc.layers.indexOf(upper);
-  const lower = store.doc.layers[at - 1];
-  if (!lower) return '下にレイヤーがありません';
+  if (!upper) return 'フォルダーは結合できません';
+  const pos = locate(store.doc.layers, upper.id)!;
+  const at = pos.index;
+  const lower = pos.siblings[at - 1];
+  if (!lower) return pos.parent ? 'フォルダーの中の一番下のレイヤーです' : '下にレイヤーがありません';
+  if (isFolder(lower)) return 'フォルダーには結合できません';
   if (!upper.visible || !lower.visible) return '非表示のレイヤーは結合できません';
   if (lower.clip && !upper.clip) return 'クリッピングされたレイヤーに、クリッピングしていないレイヤーは結合できません';
   structural('下のレイヤーに結合', (doc) => {
@@ -238,7 +339,7 @@ export function mergeDown(): string | null {
       ctx.globalCompositeOperation = 'source-over';
     }
     Object.assign(merged, { blend: lower.blend, clip: lower.clip, lockAlpha: lower.lockAlpha });
-    doc.layers.splice(at - 1, 2, merged);
+    pos.siblings.splice(at - 1, 2, merged);
     doc.activeLayerId = merged.id;
   });
   return null;
@@ -255,7 +356,7 @@ const SETTING_LABEL: Record<LayerKey, string> = {
  * レイヤーの設定を変える。スライダーのように途中経過がある場合は、
  * 先に previewLayerSetting で反映し、操作開始時の値を from に渡して確定する。
  */
-export function setLayerSetting<K extends LayerKey>(layer: Layer, key: K, value: Layer[K], from: Layer[K] = layer[key]) {
+export function setLayerSetting<T extends LayerNode, K extends LayerKey & keyof T>(layer: T, key: K, value: T[K], from: T[K] = layer[key]) {
   layer[key] = value;
   if (from !== value) {
     record({
@@ -268,7 +369,7 @@ export function setLayerSetting<K extends LayerKey>(layer: Layer, key: K, value:
   changed();
 }
 
-export function previewLayerSetting<K extends LayerKey>(layer: Layer, key: K, value: Layer[K]) {
+export function previewLayerSetting<T extends LayerNode, K extends LayerKey & keyof T>(layer: T, key: K, value: T[K]) {
   layer[key] = value;
   store.emit('pixels');
 }
@@ -290,6 +391,7 @@ export function setPaper(patch: Partial<Doc['paper']>, from: Doc['paper'] = { ..
 
 export function clearLayer(): boolean {
   const real = store.activeLayer;
+  if (!real) return false;
   const layer = store.maskEditing && real.mask ? maskTarget(real) : real;
   if (layer.kind !== 'raster') return false;
   if (layer.lockAlpha) return true;
@@ -312,13 +414,14 @@ export function clearLayer(): boolean {
 
 /** マスクの編集に入る・出る */
 export function setMaskEditing(on: boolean) {
-  store.maskEditing = on && !!store.activeLayer.mask;
+  store.maskEditing = on && !!store.activeLayer?.mask;
   store.emit('doc', 'tool');
 }
 
 /** 選択中のレイヤーにマスクを足す。選択範囲があれば、その中だけが見えるマスクにする */
 export function addMask(): string | null {
   const layer = store.activeLayer;
+  if (!layer) return 'フォルダーにはマスクを付けられません';
   if (layer.mask) return 'すでにマスクがあります';
   const { width, height } = store.doc;
   const mask = makeCanvas(width, height);
@@ -343,8 +446,8 @@ export function addMask(): string | null {
 
 export function deleteMask(): string | null {
   const layer = store.activeLayer;
-  const mask = layer.mask;
-  if (!mask) return 'マスクがありません';
+  const mask = layer?.mask;
+  if (!layer || !mask) return 'マスクがありません';
   layer.mask = undefined;
   store.maskEditing = false;
   record({
@@ -360,8 +463,8 @@ export function deleteMask(): string | null {
 /** マスクをレイヤーの画像に焼き込んで、マスクを無くす */
 export function applyMask(): string | null {
   const layer = store.activeLayer;
-  const mask = layer.mask;
-  if (!mask) return 'マスクがありません';
+  const mask = layer?.mask;
+  if (!layer || !mask) return 'マスクがありません';
   const { width, height } = layer.canvas;
   const ctx = context2d(layer.canvas);
   const before = ctx.getImageData(0, 0, width, height);

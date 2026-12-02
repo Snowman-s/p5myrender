@@ -3,6 +3,7 @@ import { composite } from '../engine/compositor';
 import { addP5Layer, applyP5Result, randomSeedValue } from '../state/actions';
 import { context2d, makeCanvas, runKey, type Layer } from '../state/layer';
 import { prefs } from '../state/prefs';
+import { contains, leaves, treeBelow } from '../state/tree';
 import { store } from '../state/store';
 import type { LogLevel } from './protocol';
 import { runSketch, type RunError, type RunHandle } from './runner';
@@ -39,15 +40,14 @@ export class P5Controller {
   }
 
   async runActive(): Promise<void> {
-    let layer = store.activeLayer;
-    if (layer.kind !== 'p5') layer = addP5Layer(store.draftCode);
-    await this.run(layer);
+    const active = store.activeLayer;
+    await this.run(active?.kind === 'p5' ? active : addP5Layer(store.draftCode));
   }
 
   /** すべての p5 レイヤーを下から順に再実行する。下のレイヤーの結果が、上のレイヤーの BELOW に反映される */
   async runAll(): Promise<number> {
     const doc = store.doc;
-    const targets = doc.layers.filter((l) => l.kind === 'p5');
+    const targets = leaves(doc.layers).filter((l) => l.kind === 'p5');
     for (const layer of targets) {
       // 実行の途中でドキュメントが差し替わったら、そこで止める
       if (store.doc !== doc) break;
@@ -81,7 +81,7 @@ export class P5Controller {
       getBelow: () => {
         const canvas = makeCanvas(doc.width, doc.height);
         const ctx = context2d(canvas);
-        composite(ctx, doc.layers.slice(0, Math.max(0, doc.layers.indexOf(layer))), null);
+        composite(ctx, treeBelow(doc.layers, layer), null);
         return ctx.getImageData(0, 0, doc.width, doc.height).data.buffer;
       },
       onLog: (level, text) => {
@@ -100,7 +100,7 @@ export class P5Controller {
     this.events.running();
     if (result.status === 'aborted') return;
     // 実行中にレイヤーが消えたり、ラスタライズされたりした場合は結果を捨てる
-    if (store.doc !== doc || !doc.layers.includes(layer) || layer.p5 !== p5) return;
+    if (store.doc !== doc || !contains(doc.layers, layer) || layer.p5 !== p5) return;
 
     if (result.status === 'done') {
       applyP5Result(layer, result.pixels, { seed, renderedKey, ms: result.ms });

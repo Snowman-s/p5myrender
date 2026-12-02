@@ -9,6 +9,7 @@ import type { StrokePoint } from '../engine/stroke';
 import { record, setSelection } from '../state/actions';
 import { rgbToHex } from '../state/color';
 import { maskTarget, type Layer } from '../state/layer';
+import { isShown } from '../state/tree';
 import { makeSelection, rectPoints } from '../state/selection';
 import { isStrokeTool, store, type StrokeToolId } from '../state/store';
 import type { CanvasView } from '../ui/canvas-view';
@@ -169,9 +170,14 @@ export class PointerInput {
   /** 描き込める状態のレイヤーを返す。だめなら理由を通知して null */
   private paintableLayer(): Layer | null {
     const layer = store.activeLayer;
+    if (!layer) {
+      toast('フォルダーには描けません。中のレイヤーを選んでください');
+      return null;
+    }
+    const shown = isShown(store.doc.layers, layer);
     // マスクの編集中は、p5 レイヤーにも(マスクには)描ける
     if (store.maskEditing && layer.mask) {
-      if (!layer.visible) {
+      if (!shown) {
         toast('非表示のレイヤーのマスクは編集できません');
         return null;
       }
@@ -181,8 +187,8 @@ export class PointerInput {
       toast('p5 レイヤーには描けません。ラスタライズするか新しいレイヤーに描いてください');
       return null;
     }
-    if (!layer.visible) {
-      toast('非表示のレイヤーには描けません');
+    if (!shown) {
+      toast(layer.visible ? '非表示のフォルダーの中のレイヤーには描けません' : '非表示のレイヤーには描けません');
       return null;
     }
     return layer;
@@ -258,7 +264,9 @@ export class PointerInput {
       else if (store.selection) setSelection(null, '選択解除');
       return;
     }
-    const entry = fillPolygon(this.paintableLayer() ?? store.activeLayer, drag.points, store.lassoErase, this.paint());
+    const target = this.paintableLayer();
+    if (!target) return;
+    const entry = fillPolygon(target, drag.points, store.lassoErase, this.paint());
     if (entry) {
       record(entry);
       store.emit('pixels');

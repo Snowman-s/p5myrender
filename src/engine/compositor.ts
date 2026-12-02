@@ -1,5 +1,5 @@
 /** レイヤーの合成(SPEC §6.2) */
-import { context2d, makeCanvas, type BlendMode, type Layer } from '../state/layer';
+import { context2d, isFolder, makeCanvas, type BlendMode, type Folder, type Layer, type LayerNode } from '../state/layer';
 
 export const CANVAS_BLEND: Record<BlendMode, GlobalCompositeOperation> = {
   normal: 'source-over', multiply: 'multiply', screen: 'screen', overlay: 'overlay',
@@ -15,30 +15,32 @@ const ownCanvas: LayerSource = (l) => l.canvas;
 export type MaskSource = (layer: Layer) => HTMLCanvasElement | undefined;
 const ownMask: MaskSource = (l) => l.mask;
 
-// マスクを掛けた画像の置き場。ベースとクリップされたレイヤーの両方を同時に持てるように 2 枚用意する
-let masked: [HTMLCanvasElement, HTMLCanvasElement] | null = null;
+// 作業用 canvas は毎回作らずに使い回す。フォルダーの入れ子で同時に使う数が変わるので、積み上げ式で貸し出す
+const buffers: HTMLCanvasElement[] = [];
+let used = 0;
 
-/** レイヤーの画像にマスクを掛けた画像。slot ごとの作業用 canvas を使い回すので、次に同じ slot を使うまでの間だけ有効 */
-function withMask(image: HTMLCanvasElement, mask: HTMLCanvasElement | undefined, slot: 0 | 1): HTMLCanvasElement {
+/** 空の作業用 canvas を借りる。返すときは used を借りる前の値に戻す */
+function take(width: number, height: number): HTMLCanvasElement {
+  let c = buffers[used];
+  if (!c || c.width !== width || c.height !== height) {
+    c = buffers[used] = makeCanvas(width, height);
+  } else {
+    context2d(c).clearRect(0, 0, width, height);
+  }
+  used++;
+  return c;
+}
+
+/** レイヤーの画像にマスクを掛けた画像。マスクがあれば作業用 canvas を 1 枚借りる */
+function withMask(image: HTMLCanvasElement, mask: HTMLCanvasElement | undefined): HTMLCanvasElement {
   if (!mask) return image;
-  const { width, height } = image;
-  if (!masked || masked[0].width !== width || masked[0].height !== height) masked = [makeCanvas(width, height), makeCanvas(width, height)];
-  const out = masked[slot];
+  const out = take(image.width, image.height);
   const ctx = context2d(out);
-  ctx.clearRect(0, 0, width, height);
   ctx.drawImage(image, 0, 0);
   ctx.globalCompositeOperation = 'destination-in';
   ctx.drawImage(mask, 0, 0);
   ctx.globalCompositeOperation = 'source-over';
   return out;
-}
-
-// 作業用 canvas は毎回作らずに使い回す
-let work: [HTMLCanvasElement, HTMLCanvasElement] | null = null;
-
-function workCanvases(w: number, h: number) {
-  if (!work || work[0].width !== w || work[0].height !== h) work = [makeCanvas(w, h), makeCanvas(w, h)];
-  return work;
 }
 
 function draw(
@@ -54,46 +56,98 @@ function draw(
   ctx.globalCompositeOperation = 'source-over';
 }
 
-/** 出力先の今の内容の上に、レイヤーを下から重ねる */
+interface Sources { source: LayerSource; mask: MaskSource }
+
+function drawNodes(ctx: CanvasRenderingContext2D, nodes: LayerNode[], src: Sources) {
+  const { width, height } = ctx.canvas;
+  let i = 0;
+  while (i < nodes.length) {
+    const base = nodes[i++];
+    if (isFolder(base)) {
+      // フォルダーはクリッピングの土台にしない。すぐ上のクリッピングは、次の周回で普通のレイヤーとして描く
+      if (base.visible) drawFolder(ctx, base, src);
+      continue;
+    }
+    const clipped: Layer[] = [];
+    for (let n = nodes[i]; n && !isFolder(n) && n.clip; n = nodes[++i]) clipped.push(n);
+    if (!base.visible) continue;
+    const shown = clipped.filter((c) => c.visible);
+    const mark = used;
+    try {
+      // 中のレイヤーを切り抜く形にも、ベースのマスクを反映する
+      const baseImage = withMask(src.source(base), src.mask(base));
+      if (shown.length === 0) {
+        draw(ctx, baseImage, base.opacity, CANVAS_BLEND[base.blend]);
+        continue;
+      }
+      const group = take(width, height);
+      const tmp = take(width, height);
+      const g = context2d(group);
+      const t = context2d(tmp);
+      draw(g, baseImage, base.opacity, 'source-over');
+      for (const c of shown) {
+        t.clearRect(0, 0, width, height);
+        const inner = used;
+        draw(t, withMask(src.source(c), src.mask(c)), 1, 'source-over');
+        used = inner;
+        draw(t, baseImage, 1, 'destination-in');
+        draw(g, tmp, c.opacity, CANVAS_BLEND[c.blend]);
+      }
+      draw(ctx, group, 1, CANVAS_BLEND[base.blend]);
+    } finally {
+      used = mark;
+    }
+  }
+}
+
+function drawFolder(ctx: CanvasRenderingContext2D, folder: Folder, src: Sources) {
+  if (folder.children.length === 0 || folder.opacity <= 0) return;
+  const { width, height } = ctx.canvas;
+  const mark = used;
+  try {
+    if (folder.blend !== 'passThrough') {
+      // 中だけで合成してから、フォルダーの合成モードで重ねる(中の乗算などは、フォルダーの外の絵に効かない)
+      const isolated = take(width, height);
+      drawNodes(context2d(isolated), folder.children, src);
+      draw(ctx, isolated, folder.opacity, CANVAS_BLEND[folder.blend]);
+      return;
+    }
+    if (folder.opacity >= 1) {
+      drawNodes(ctx, folder.children, src);
+      return;
+    }
+    // 通過で不透明度があるときは、外の絵に直接重ねた結果と、重ねる前の絵を不透明度の割合で混ぜる
+    const backdrop = take(width, height);
+    context2d(backdrop).drawImage(ctx.canvas, 0, 0);
+    drawNodes(ctx, folder.children, src);
+    const result = take(width, height);
+    context2d(result).drawImage(ctx.canvas, 0, 0);
+    draw(ctx, result, folder.opacity, 'copy');
+    draw(ctx, backdrop, 1 - folder.opacity, 'lighter');
+  } finally {
+    used = mark;
+  }
+}
+
+/** 出力先の今の内容の上に、レイヤーを下から重ねる。フォルダーは中身を合成する */
 export function drawLayers(
   ctx: CanvasRenderingContext2D,
-  layers: Layer[],
+  layers: LayerNode[],
   source: LayerSource = ownCanvas,
   maskSource: MaskSource = ownMask,
 ) {
-  const { width, height } = ctx.canvas;
-  let i = 0;
-  while (i < layers.length) {
-    const base = layers[i++];
-    const clipped: Layer[] = [];
-    while (i < layers.length && layers[i].clip) clipped.push(layers[i++]);
-    if (!base.visible) continue;
-    const shown = clipped.filter((c) => c.visible);
-    if (shown.length === 0) {
-      draw(ctx, withMask(source(base), maskSource(base), 0), base.opacity, CANVAS_BLEND[base.blend]);
-      continue;
-    }
-    const [group, tmp] = workCanvases(width, height);
-    const g = context2d(group);
-    const t = context2d(tmp);
-    // 中のレイヤーを切り抜く形にも、ベースのマスクを反映する
-    const baseImage = withMask(source(base), maskSource(base), 0);
-    g.clearRect(0, 0, width, height);
-    draw(g, baseImage, base.opacity, 'source-over');
-    for (const c of shown) {
-      t.clearRect(0, 0, width, height);
-      draw(t, withMask(source(c), maskSource(c), 1), 1, 'source-over');
-      draw(t, baseImage, 1, 'destination-in');
-      draw(g, tmp, c.opacity, CANVAS_BLEND[c.blend]);
-    }
-    draw(ctx, group, 1, CANVAS_BLEND[base.blend]);
+  const mark = used;
+  try {
+    drawNodes(ctx, layers, { source, mask: maskSource });
+  } finally {
+    used = mark;
   }
 }
 
 /** 出力先を消して、用紙(指定時)とレイヤーを合成する */
 export function composite(
   ctx: CanvasRenderingContext2D,
-  layers: Layer[],
+  layers: LayerNode[],
   paperColor: string | null,
   source: LayerSource = ownCanvas,
   maskSource: MaskSource = ownMask,
@@ -108,8 +162,12 @@ export function composite(
 }
 
 /** クリッピングのまとまりの一番下の位置 */
-export function groupStart(layers: Layer[], index: number): number {
+export function groupStart(layers: LayerNode[], index: number): number {
   let i = index;
-  while (i > 0 && layers[i].clip) i--;
+  while (i > 0) {
+    const l = layers[i];
+    if (isFolder(l) || !l.clip) break;
+    i--;
+  }
   return i;
 }

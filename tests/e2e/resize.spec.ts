@@ -89,3 +89,33 @@ test('大きさが変わらないときは理由を出す', async ({ page }) => 
   await page.getByRole('button', { name: '変更' }).click();
   await expect(page.getByRole('alert')).toContainText('変わりません');
 });
+
+test('マスクとフォルダーの中のレイヤーも、同じ大きさ・位置にそろう', async ({ page }) => {
+  await page.evaluate(() => {
+    const { store, actions } = (window as any).__app;
+    actions.addMask();
+    store.activeLayer.mask.getContext('2d').clearRect(0, 0, 20, 60);
+    actions.wrapInFolder();
+  });
+  await open(page, 'キャンバスサイズ変更…');
+  await page.getByLabel('幅(px)').fill('200');
+  await page.getByLabel('高さ(px)').fill('120');
+  await page.locator('[data-anchor="1,1"]').click();
+  await page.getByRole('button', { name: '変更' }).click();
+  const result = await page.evaluate(() => {
+    const { store, renderDocument } = (window as any).__app;
+    const layer = store.doc.layers[0].children[0];
+    const a = (c: HTMLCanvasElement, x: number, y: number) => c.getContext('2d')!.getImageData(x, y, 1, 1).data[3];
+    const composed = renderDocument(store.doc, true).getContext('2d').getImageData(0, 0, 200, 120).data;
+    const at = (x: number, y: number) => Array.from(composed.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 4));
+    return {
+      sizes: [layer.canvas.width, layer.canvas.height, layer.mask.width, layer.mask.height],
+      // 隠した左端(元の x < 20)は右下にずれ、広げた分のマスクは見える側になる
+      mask: [a(layer.mask, 105, 70), a(layer.mask, 125, 70), a(layer.mask, 10, 10)],
+      shown: [at(115, 75), at(125, 75)],
+    };
+  });
+  expect(result.sizes).toEqual([200, 120, 200, 120]);
+  expect(result.mask).toEqual([0, 255, 255]);
+  expect(result.shown).toEqual([[255, 255, 255, 255], [255, 0, 0, 255]]);
+});

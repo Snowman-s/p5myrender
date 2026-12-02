@@ -93,10 +93,15 @@ const summary = (page: Page) =>
     return {
       size: [doc.width, doc.height],
       paper: doc.paper,
-      layers: doc.layers.map((l: any) => ({
-        name: l.name, visible: l.visible, opacity: Math.round(l.opacity * 100) / 100, blend: l.blend,
-        clip: l.clip, lockAlpha: l.lockAlpha, hash: hash(l.canvas),
-      })),
+      layers: doc.layers.map(function walk(l: any): any {
+        if (l.kind === 'folder') {
+          return { name: l.name, visible: l.visible, opacity: Math.round(l.opacity * 100) / 100, blend: l.blend, children: l.children.map(walk) };
+        }
+        return {
+          name: l.name, visible: l.visible, opacity: Math.round(l.opacity * 100) / 100, blend: l.blend,
+          clip: l.clip, lockAlpha: l.lockAlpha, hash: hash(l.canvas),
+        };
+      }),
     };
   });
 
@@ -131,7 +136,7 @@ for (const paper of [true, false]) {
   });
 }
 
-test('PSD 読み込み: フォルダーを展開し、画像の無いレイヤーと未対応の合成モードは警告する', async ({ page }) => {
+test('PSD 読み込み: フォルダーを保ち、未対応の合成モードと調整レイヤーは警告する', async ({ page }) => {
   const px = (r: number, g: number, b: number) => {
     const data = new Uint8ClampedArray(10 * 10 * 4);
     for (let i = 0; i < 100; i++) data.set([r, g, b, 255], i * 4);
@@ -149,6 +154,7 @@ test('PSD 読み込み: フォルダーを展開し、画像の無いレイヤ�
         ],
       },
       { name: '空の層' },
+      { name: '調整', adjustment: { type: 'brightness/contrast', brightness: 10, contrast: 0 } },
     ],
   });
   await openPsdFile(page, { name: 'foreign.psd', mimeType: 'image/vnd.adobe.photoshop', buffer: Buffer.from(bytes) });
@@ -158,12 +164,19 @@ test('PSD 読み込み: フォルダーを展開し、画像の無いレイヤ�
   expect(s.paper.visible).toBe(false);
   expect(s.layers.map((l: any) => [l.name, l.visible, l.opacity, l.blend])).toEqual([
     ['背景', true, 1, 'normal'],
-    ['中の層', true, 0.25, 'normal'],
-    ['隠れた層', false, 0.5, 'normal'],
+    ['フォルダー', true, 0.5, 'multiply'],
+    // 何も描いていないレイヤーは空のレイヤーとして残し、調整レイヤーは飛ばす
+    ['空の層', true, 1, 'normal'],
+  ]);
+  await expect(page.locator('.toast')).toContainText('「調整」は画像が無いので飛ばしました');
+  // フォルダーの不透明度や表示は、中のレイヤーに掛け合わせない
+  expect(s.layers[1].children.map((l: any) => [l.name, l.visible, l.opacity, l.blend])).toEqual([
+    ['中の層', true, 0.5, 'normal'],
+    ['隠れた層', false, 1, 'normal'],
   ]);
   // 画素は left/top の位置に置かれる
   const color = await page.evaluate(() => {
-    const l = (window as any).__app.store.doc.layers[1];
+    const l = (window as any).__app.store.doc.layers[1].children[0];
     const c = l.canvas.getContext('2d');
     return [Array.from(c.getImageData(5, 6, 1, 1).data), Array.from(c.getImageData(4, 6, 1, 1).data)];
   });

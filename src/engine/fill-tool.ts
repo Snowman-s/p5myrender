@@ -1,6 +1,6 @@
 /** 塗りつぶしと投げなわ塗りを、レイヤーに描き込んで履歴の項目にする */
 import type { HistoryEntry } from '../state/history';
-import { context2d, makeCanvas, type Layer } from '../state/layer';
+import { context2d, makeCanvas, type Layer, type LayerNode } from '../state/layer';
 import { hexToRgb } from '../state/color';
 import { polygonBounds, type Selection } from '../state/selection';
 import { composite } from './compositor';
@@ -26,7 +26,7 @@ export interface Paint {
 }
 
 /** 参照する画像(編集中のレイヤーだけ、または表示中の全レイヤーの合成。用紙は除く) */
-function referencePixels(layer: Layer, layers: Layer[], reference: FillSettings['reference']): ImageData {
+function referencePixels(layer: Layer, layers: LayerNode[], reference: FillSettings['reference']): ImageData {
   const { width, height } = layer.canvas;
   if (reference === 'layer') return context2d(layer.canvas).getImageData(0, 0, width, height);
   const tmp = makeCanvas(width, height);
@@ -36,7 +36,7 @@ function referencePixels(layer: Layer, layers: Layer[], reference: FillSettings[
 
 export function floodFill(
   layer: Layer,
-  layers: Layer[],
+  layers: LayerNode[],
   at: Point,
   settings: FillSettings,
   paint: Paint,

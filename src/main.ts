@@ -60,5 +60,5 @@ void (async () => {
 
 // E2E テストから状態と画素を確かめるための入り口(開発時のみ)
 if (import.meta.env.DEV) {
-  Object.assign(window, { __app: { store, commands, renderDocument, project, autosave, restored: restored.promise } });
+  Object.assign(window, { __app: { store, commands, actions, renderDocument, project, autosave, restored: restored.promise } });
 }

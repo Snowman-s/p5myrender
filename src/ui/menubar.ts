@@ -37,6 +37,8 @@ export function createMenubar(commands: Commands): HTMLElement {
     ['レイヤー', [
       ['新規ラスターレイヤー', 'Ctrl+Shift+N', actions.addRasterLayer],
       ['新規 p5 レイヤー', '', () => actions.addP5Layer()],
+      ['新規フォルダー', '', actions.addFolder],
+      ['フォルダーに入れる', '', actions.wrapInFolder],
       ['複製', '', actions.duplicateLayer],
       ['削除', '', () => commands.deleteLayer()],
       ['下のレイヤーに結合', '', () => commands.mergeDown()],
@@ -121,7 +123,7 @@ export function createStatusBar(commands: Commands): HTMLElement {
   const update = () => {
     const v = store.view;
     const deg = Math.round(((v.rotation * 180) / Math.PI) % 360);
-    const editing = store.maskEditing && store.activeLayer.mask ? '  /  マスク編集中' : '';
+    const editing = store.maskEditing && store.activeLayer?.mask ? '  /  マスク編集中' : '';
     info.textContent = `${store.doc.width} × ${store.doc.height} px  /  ${Math.round(v.zoom * 100)}%  /  ${deg}°${v.flip ? '  /  左右反転中' : ''}${editing}`;
   };
   store.on('view', update);

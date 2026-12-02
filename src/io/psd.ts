@@ -1,7 +1,8 @@
 /** PSD の書き出し(SPEC §7.2)。p5 のコードは PSD には残らない(プロジェクトファイルに保存する) */
-import { writePsd, type BlendMode as PsdBlend, type Psd } from 'ag-psd';
+import { writePsd, type BlendMode as PsdBlend, type Layer as PsdLayer, type Psd } from 'ag-psd';
 import type { Doc } from '../state/document';
-import { context2d, makeCanvas, type BlendMode } from '../state/layer';
+import { context2d, isFolder, makeCanvas, type BlendMode, type LayerNode } from '../state/layer';
+import { canClip } from '../state/tree';
 import { downloadBlob, renderDocument } from './png';
 
 /** SPEC §7.1 の表の対応 */
@@ -37,15 +38,27 @@ export function buildPsd(doc: Doc): Psd {
     ctx.fillRect(0, 0, doc.width, doc.height);
     children.push({ name: '用紙', canvas: paper, left: 0, top: 0 });
   }
-  for (const l of doc.layers) {
-    children.push({
+  children.push(...toPsdLayers(doc, doc.layers));
+  return { width: doc.width, height: doc.height, canvas: renderDocument(doc, true), children };
+}
+
+function toPsdLayers(doc: Doc, nodes: LayerNode[]): PsdLayer[] {
+  return nodes.map((l, i): PsdLayer => {
+    if (isFolder(l)) {
+      return {
+        name: l.name, opened: l.open, opacity: l.opacity, hidden: !l.visible,
+        blendMode: l.blend === 'passThrough' ? 'pass through' : PSD_BLEND[l.blend],
+        children: toPsdLayers(doc, l.children),
+      };
+    }
+    return {
       name: l.name, canvas: l.canvas, left: 0, top: 0,
       opacity: l.opacity, hidden: !l.visible, blendMode: PSD_BLEND[l.blend],
-      clipping: l.clip, transparencyProtected: l.lockAlpha,
+      // このアプリで効いていないクリッピング(一番下、フォルダーのすぐ上)は書き出さない
+      clipping: l.clip && canClip(nodes, i), transparencyProtected: l.lockAlpha,
       ...(l.mask && { mask: { top: 0, left: 0, bottom: doc.height, right: doc.width, canvas: maskToGray(l.mask) } }),
-    });
-  }
-  return { width: doc.width, height: doc.height, canvas: renderDocument(doc, true), children };
+    };
+  });
 }
 
 export function serializePsd(doc: Doc): Uint8Array {

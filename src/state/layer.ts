@@ -33,6 +33,27 @@ export interface Layer {
   p5?: P5Info;
 }
 
+/** フォルダーの合成モード。通過は、中のレイヤーをフォルダーの外の絵に直接重ねる(クリスタ・PSD のフォルダーの既定) */
+export type FolderBlend = BlendMode | 'passThrough';
+
+/** レイヤーフォルダー(F-LAY-9)。画像は持たず、中のレイヤーの合成のしかたと表示をまとめる */
+export interface Folder {
+  id: string;
+  name: string;
+  kind: 'folder';
+  /** 配列の先頭が一番下 */
+  children: LayerNode[];
+  visible: boolean;
+  opacity: number;
+  blend: FolderBlend;
+  /** レイヤーパネルで中身を表示しているか(表示だけの状態なので、取り消しの対象にしない) */
+  open: boolean;
+}
+
+export type LayerNode = Layer | Folder;
+
+export const isFolder = (n: LayerNode): n is Folder => n.kind === 'folder';
+
 /** マスクを編集しているとき、描画の処理にはレイヤーの代わりにこれを渡す(canvas がマスクになる) */
 export type MaskTarget = Layer & { owner: Layer };
 

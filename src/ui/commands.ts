@@ -9,6 +9,7 @@ import { parseProject, serializeProject } from '../io/project';
 import type { P5Controller } from '../p5runner/controller';
 import * as actions from '../state/actions';
 import { store } from '../state/store';
+import { contains, isShown } from '../state/tree';
 import type { CanvasView } from './canvas-view';
 import { toast } from './toast';
 
@@ -38,7 +39,7 @@ export class Commands {
     store.on('doc', () => {
       const s = this.pointer.transform;
       if (!s) return;
-      if (store.doc !== this.transformDoc || !store.doc.layers.includes(s.layer)) this.finishTransform(false);
+      if (store.doc !== this.transformDoc || !contains(store.doc.layers, s.layer)) this.finishTransform(false);
       else if (store.activeLayer !== s.layer) this.finishTransform(true);
     });
   }
@@ -51,8 +52,9 @@ export class Commands {
   startTransform() {
     if (this.pointer.transform) return;
     const layer = store.activeLayer;
+    if (!layer) return void toast('フォルダーは変形できません。中のレイヤーを選んでください');
     if (layer.kind !== 'raster') return void toast('p5 レイヤーは変形できません。ラスタライズしてください');
-    if (!layer.visible) return void toast('非表示のレイヤーは変形できません');
+    if (!isShown(store.doc.layers, layer)) return void toast('非表示のレイヤーは変形できません');
     const session = new TransformSession(layer, store.selection);
     this.pointer.transform = session;
     this.transformDoc = store.doc;
@@ -70,7 +72,7 @@ export class Commands {
     this.pointer.transform = null;
     this.view.overlay = null;
     store.transforming = false;
-    const valid = apply && store.doc === this.transformDoc && store.doc.layers.includes(s.layer);
+    const valid = apply && store.doc === this.transformDoc && contains(store.doc.layers, s.layer);
     const result = valid ? s.commit() : null;
     this.view.endSession();
     if (!result) return;
@@ -88,6 +90,7 @@ export class Commands {
 
   clearLayer() {
     const layer = store.activeLayer;
+    if (!layer) return void toast('フォルダーは消去できません。中のレイヤーを選んでください');
     if (layer.kind === 'raster' && layer.lockAlpha && !(store.maskEditing && layer.mask)) {
       toast('透明ピクセルをロックしているレイヤーは消せません');
       return;
@@ -102,9 +105,9 @@ export class Commands {
   }
 
   deleteLayer() {
-    const id = store.activeLayer.id;
-    if (!actions.deleteLayer()) toast('最後のレイヤーは削除できません');
-    else this.p5.abort(id);
+    const removed = actions.deleteLayer();
+    if (!removed) toast('最後のレイヤーは削除できません');
+    else for (const l of removed) this.p5.abort(l.id);
   }
 
   mergeDown() {
@@ -114,7 +117,7 @@ export class Commands {
 
   rasterize() {
     const layer = store.activeLayer;
-    if (layer.kind !== 'p5') return;
+    if (layer?.kind !== 'p5') return;
     this.p5.abort(layer.id);
     actions.rasterizeLayer(layer);
   }
@@ -226,6 +229,7 @@ export class Commands {
   async cutSelection() {
     const layer = store.activeLayer;
     if (!store.selection) return void toast('選択範囲がありません');
+    if (!layer) return void toast('フォルダーからは切り取れません。中のレイヤーを選んでください');
     if (layer.kind !== 'raster') return void toast('p5 レイヤーからは切り取れません。ラスタライズしてください');
     if (layer.lockAlpha) return void toast('透明ピクセルをロックしているレイヤーは消せません');
     try {

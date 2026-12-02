@@ -1,13 +1,28 @@
 /** プロジェクトファイル(.p5paint)の読み書き(SPEC §8) */
 import { unzipSync, zipSync, strFromU8, strToU8, type Zippable } from 'fflate';
 import { CANVAS_BLEND } from '../engine/compositor';
-import { createLayer, MAX_SIDE, type Doc } from '../state/document';
-import { context2d, makeCanvas, runKey, type BlendMode, type Layer } from '../state/layer';
+import { createFolder, createLayer, MAX_SIDE, type Doc } from '../state/document';
+import { context2d, isFolder, makeCanvas, runKey, type BlendMode, type FolderBlend, type Layer, type LayerNode } from '../state/layer';
 import { renderDocument } from './png';
 
 const FORMAT = 'p5paint';
-const VERSION = 1;
+/** 1: フォルダー無し / 2: フォルダーあり。フォルダーが無いときは 1 で書き、古い版のアプリでも開けるようにする */
+const VERSION = 2;
 const THUMBNAIL_SIDE = 512;
+
+interface ManifestFolder {
+  id: string;
+  name: string;
+  kind: 'folder';
+  visible: boolean;
+  opacity: number;
+  blend: FolderBlend;
+  open: boolean;
+  /** 下から順 */
+  children: ManifestNode[];
+}
+
+type ManifestNode = ManifestLayer | ManifestFolder;
 
 interface ManifestLayer {
   id: string;
@@ -32,7 +47,7 @@ interface Manifest {
   paper: { color: string; visible: boolean };
   p5DefaultVersion: '2.4.0';
   activeLayerId: string;
-  layers: ManifestLayer[];
+  layers: ManifestNode[];
 }
 
 const toPng = (canvas: HTMLCanvasElement) =>
@@ -45,8 +60,23 @@ const toPng = (canvas: HTMLCanvasElement) =>
 
 export async function serializeProject(doc: Doc): Promise<Uint8Array> {
   const files: Zippable = {};
-  const layers: ManifestLayer[] = [];
-  for (const l of doc.layers) {
+  let hasFolder = false;
+  const write = async (nodes: LayerNode[]): Promise<ManifestNode[]> => {
+    const out: ManifestNode[] = [];
+    for (const n of nodes) {
+      if (isFolder(n)) {
+        hasFolder = true;
+        out.push({
+          id: n.id, name: n.name, kind: 'folder', visible: n.visible, opacity: n.opacity, blend: n.blend, open: n.open,
+          children: await write(n.children),
+        });
+      } else {
+        out.push(await writeLayer(n));
+      }
+    }
+    return out;
+  };
+  const writeLayer = async (l: Layer): Promise<ManifestLayer> => {
     const entry: ManifestLayer = {
       id: l.id, name: l.name, kind: l.kind, visible: l.visible, opacity: l.opacity,
       blend: l.blend, clip: l.clip, lockAlpha: l.lockAlpha, image: `layers/${l.id}.png`,
@@ -66,10 +96,11 @@ export async function serializeProject(doc: Doc): Promise<Uint8Array> {
       entry.mask = `masks/${l.id}.png`;
       files[entry.mask] = [await toPng(l.mask), { level: 0 }];
     }
-    layers.push(entry);
-  }
+    return entry;
+  };
+  const layers = await write(doc.layers);
   const manifest: Manifest = {
-    format: FORMAT, version: VERSION, width: doc.width, height: doc.height,
+    format: FORMAT, version: hasFolder ? VERSION : 1, width: doc.width, height: doc.height,
     paper: doc.paper, p5DefaultVersion: doc.p5DefaultVersion, activeLayerId: doc.activeLayerId, layers,
   };
   files['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2));
@@ -129,10 +160,35 @@ export async function parseProject(bytes: Uint8Array): Promise<Doc> {
   const m = readManifest(raw);
   const size = { width: m.width, height: m.height };
 
-  const layers: Layer[] = [];
   const idMap = new Map<string, string>();
-  for (const ml of m.layers) {
-    if (!isRecord(ml)) throw bad('レイヤーの情報が壊れています');
+  let leafCount = 0;
+  const opacityOf = (v: unknown) => (typeof v === 'number' ? Math.min(1, Math.max(0, v)) : 1);
+  const read = async (list: unknown, depth: number): Promise<LayerNode[]> => {
+    if (!Array.isArray(list)) throw bad('レイヤーの情報が壊れています');
+    // 入れ子が深すぎるファイルで、読み込みが止まらないようにする
+    if (depth > 100) throw bad('フォルダーの入れ子が深すぎます');
+    const out: LayerNode[] = [];
+    for (const ml of list as ManifestNode[]) {
+      if (!isRecord(ml)) throw bad('レイヤーの情報が壊れています');
+      if (ml.kind === 'folder') {
+        const folder = createFolder(String(ml.name ?? 'フォルダー'));
+        idMap.set(ml.id, folder.id);
+        Object.assign(folder, {
+          visible: ml.visible !== false,
+          opacity: opacityOf(ml.opacity),
+          blend: ml.blend === 'passThrough' || ml.blend in CANVAS_BLEND ? ml.blend : 'passThrough',
+          open: ml.open !== false,
+          children: await read(ml.children, depth + 1),
+        });
+        out.push(folder);
+      } else {
+        out.push(await readLayer(ml));
+        leafCount++;
+      }
+    }
+    return out;
+  };
+  const readLayer = async (ml: ManifestLayer): Promise<Layer> => {
     const png = files[ml.image];
     if (!png) throw bad(`画像 ${String(ml.image)} がありません`);
     const p5Meta = ml.kind === 'p5' ? ml.p5 : undefined;
@@ -153,7 +209,7 @@ export async function parseProject(bytes: Uint8Array): Promise<Doc> {
     idMap.set(ml.id, layer.id);
     Object.assign(layer, {
       visible: ml.visible !== false,
-      opacity: typeof ml.opacity === 'number' ? Math.min(1, Math.max(0, ml.opacity)) : 1,
+      opacity: opacityOf(ml.opacity),
       blend: ml.blend in CANVAS_BLEND ? ml.blend : 'normal',
       clip: !!ml.clip,
       lockAlpha: !!ml.lockAlpha,
@@ -173,8 +229,10 @@ export async function parseProject(bytes: Uint8Array): Promise<Doc> {
         throw bad(`マスク ${ml.mask} を読めません`);
       }
     }
-    layers.push(layer);
-  }
+    return layer;
+  };
+  const layers = await read(m.layers, 0);
+  if (leafCount === 0) throw bad('レイヤーがありません');
   const paper = isRecord(m.paper) && typeof m.paper.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.paper.color)
     ? { color: m.paper.color, visible: m.paper.visible !== false }
     : { color: '#ffffff', visible: true };

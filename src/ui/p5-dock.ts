@@ -44,7 +44,7 @@ export function createP5Dock(commands: Commands): HTMLElement {
   let shownKey = DRAFT;
   let staleShown = false;
 
-  const currentLayer = (): Layer | null => (store.activeLayer.p5 ? store.activeLayer : null);
+  const currentLayer = (): Layer | null => (store.activeLayer?.p5 ? store.activeLayer : null);
 
   function createState(code: string): EditorState {
     return EditorState.create({
@@ -122,7 +122,7 @@ export function createP5Dock(commands: Commands): HTMLElement {
     type: 'button', title: 'すべての p5 レイヤーを下から順に再実行', 'data-testid': 'run-all',
     onclick: () => void commands.runAllP5(),
   }, '全再実行');
-  const stopButton = iconButton('stop', '実行を中止', () => p5.abort(store.activeLayer.id));
+  const stopButton = iconButton('stop', '実行を中止', () => p5.abort(store.activeNode.id));
   const seed = h('input', {
     type: 'number', class: 'seed', step: 1, 'aria-label': 'シード値',
     onchange: () => {
