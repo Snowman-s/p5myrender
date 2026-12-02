@@ -156,5 +156,9 @@ dialog.settings { max-width: 560px; max-height: 90vh; overflow-y: auto; }
 .shortcuts td { text-align: right; }
 .shortcuts button { min-width: 130px; }
 .shortcuts button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.anchor-field { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
+.anchor-grid { display: grid; grid-template-columns: repeat(3, 22px); gap: 3px; }
+.anchor-grid button { width: 22px; height: 22px; padding: 0; }
+.anchor-grid [aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .warning { color: #e5c07b; }

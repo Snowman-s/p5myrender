@@ -1,7 +1,7 @@
 import * as actions from '../state/actions';
 import { store } from '../state/store';
 import type { Commands } from './commands';
-import { helpDialog, newDocumentDialog, settingsDialog } from './dialogs';
+import { helpDialog, newDocumentDialog, resizeDialog, settingsDialog } from './dialogs';
 import { h } from './dom';
 import { getTheme, setTheme } from './theme';
 
@@ -41,6 +41,10 @@ export function createMenubar(commands: Commands): HTMLElement {
       ['下のレイヤーに結合', '', () => commands.mergeDown()],
       ['p5 レイヤーをラスタライズ', '', () => commands.rasterize()],
       ['すべての p5 レイヤーを再実行', '', () => void commands.runAllP5()],
+    ]],
+    ['画像', [
+      ['キャンバスサイズ変更…', '', () => resizeDialog(commands, 'canvas')],
+      ['画像の拡大縮小…', '', () => resizeDialog(commands, 'scale')],
     ]],
     ['表示', [
       ['全体表示', 'Ctrl+0', () => view.fit()],

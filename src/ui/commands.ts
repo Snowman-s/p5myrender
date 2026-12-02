@@ -146,6 +146,15 @@ export class Commands {
     }
   }
 
+  /** 大きさを変えたあと、全体が見えるように表示を合わせる */
+  resizeDocument(mode: 'canvas' | 'scale', width: number, height: number, anchor?: actions.Anchor): string | null {
+    // 実行中の p5 は古い大きさで結果を返すので、取り消してから変える
+    this.p5.abortAll();
+    const reason = actions.resizeDocument(mode, width, height, anchor);
+    if (!reason) this.view.fit();
+    return reason;
+  }
+
   async runAllP5() {
     const count = await this.p5.runAll();
     if (count === 0) toast('p5 レイヤーがありません');

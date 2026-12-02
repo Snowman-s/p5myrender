@@ -126,6 +126,68 @@ function shortcutSection(): HTMLElement {
   return root;
 }
 
+/** キャンバスサイズの変更(絵はそのまま、基準の位置に置く)と、画像の拡大縮小 */
+export function resizeDialog(commands: Commands, mode: 'canvas' | 'scale') {
+  const { width: w0, height: h0 } = store.doc;
+  const width = h('input', { type: 'number', min: 1, max: MAX_SIDE, value: w0, name: 'width', required: true, 'aria-label': '幅(px)' });
+  const height = h('input', { type: 'number', min: 1, max: MAX_SIDE, value: h0, name: 'height', required: true, 'aria-label': '高さ(px)' });
+  const keep = h('input', { type: 'checkbox', checked: true, 'aria-label': '縦横の比率を保つ' });
+  const warning = h('p', { class: 'warning', role: 'status' });
+  const check = () => {
+    warning.textContent = Number(width.value) * Number(height.value) > LARGE_PIXELS
+      ? 'かなり大きいサイズです。レイヤーが多いとメモリが足りなくなる可能性があります。'
+      : '';
+  };
+  // 比率を保つときは、片方を変えるともう片方を合わせる
+  width.addEventListener('input', () => {
+    if (keep.checked && Number(width.value) > 0) height.value = String(Math.max(1, Math.round((Number(width.value) * h0) / w0)));
+    check();
+  });
+  height.addEventListener('input', () => {
+    if (keep.checked && Number(height.value) > 0) width.value = String(Math.max(1, Math.round((Number(height.value) * w0) / h0)));
+    check();
+  });
+
+  let anchor = { x: 0, y: 0 } as { x: 0 | 0.5 | 1; y: 0 | 0.5 | 1 };
+  const cells = [0, 0.5, 1].flatMap((y) => [0, 0.5, 1].map((x) => {
+    const cell = h('button', {
+      type: 'button', 'data-anchor': `${x},${y}`, 'aria-label': `基準の位置 ${['上', '中央', '下'][y * 2]}${['左', '中央', '右'][x * 2]}`,
+      onclick: () => { anchor = { x, y } as typeof anchor; mark(); },
+    });
+    return { x, y, cell };
+  }));
+  const mark = () => cells.forEach(({ x, y, cell }) => cell.setAttribute('aria-pressed', String(x === anchor.x && y === anchor.y)));
+  mark();
+
+  const message = h('p', { class: 'warning', role: 'alert' });
+  const form = h('form', {
+    onsubmit: (e: Event) => {
+      e.preventDefault();
+      const reason = commands.resizeDocument(mode, Number(width.value), Number(height.value), anchor);
+      if (reason) { message.textContent = reason; return; }
+      dialog.close();
+    },
+  },
+    h('h2', {}, mode === 'canvas' ? 'キャンバスサイズ変更' : '画像の拡大縮小'),
+    h('p', { class: 'hint' }, mode === 'canvas'
+      ? '絵の大きさは変えずに、キャンバスだけを変えます。広げた分は透明になり、狭めた分は切れます(取り消せます)。'
+      : 'すべてのレイヤーを、絵ごと拡大縮小します(取り消せます)。p5 レイヤーも画素として拡大縮小されます。'),
+    h('label', {}, '幅 (px)', width),
+    h('label', {}, '高さ (px)', height),
+    h('label', {}, '縦横の比率を保つ', keep),
+    ...(mode === 'canvas' ? [h('div', { class: 'anchor-field' }, h('span', {}, '絵を置く位置'), h('div', { class: 'anchor-grid', role: 'group', 'aria-label': '絵を置く位置' }, ...cells.map((c) => c.cell)))] : []),
+    warning, message,
+    h('div', { class: 'dialog-buttons' },
+      h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'),
+      h('button', { type: 'submit', class: 'primary' }, '変更'),
+    ),
+  );
+  const dialog = openDialog(form);
+  // キャンバスサイズ変更は、既定では比率を保たない
+  if (mode === 'canvas') keep.checked = false;
+  check();
+}
+
 export function settingsDialog() {
   const timeout = h('input', {
     type: 'number', name: 'timeout', min: TIMEOUT_RANGE.min, max: TIMEOUT_RANGE.max, step: 1,

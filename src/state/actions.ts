@@ -2,9 +2,9 @@
 import { drawLayers, CANVAS_BLEND } from '../engine/compositor';
 import { clampRect, editRegion, pixelEntry } from '../engine/pixel-entry';
 import { makeSelection, Selection } from './selection';
-import { createDoc, createLayer, nextName, type Doc } from './document';
+import { createDoc, createLayer, MAX_SIDE, nextName, type Doc } from './document';
 import type { HistoryEntry } from './history';
-import { context2d, type Layer, type P5Info } from './layer';
+import { context2d, makeCanvas, type Layer, type P5Info } from './layer';
 import { store } from './store';
 
 export function record(entry: HistoryEntry) {
@@ -46,6 +46,54 @@ export function openDocument(doc: Doc) {
   store.history.clear();
   store.dirty = false;
   changed();
+}
+
+/** キャンバスの内容を置く位置の基準。0 が左・上、0.5 が中央、1 が右・下 */
+export interface Anchor { x: 0 | 0.5 | 1; y: 0 | 0.5 | 1 }
+
+/**
+ * ドキュメントの大きさを変える。'canvas' は絵の大きさを変えずに、足りない分は透明にし、はみ出す分は切る。
+ * 'scale' は絵ごと拡大縮小する。すべてのレイヤーと、取り消しの対象になる。理由があれば断る
+ */
+export function resizeDocument(mode: 'canvas' | 'scale', width: number, height: number, anchor: Anchor = { x: 0, y: 0 }): string | null {
+  const doc = store.doc;
+  width = Math.round(width);
+  height = Math.round(height);
+  if (!(width >= 1 && height >= 1)) return '幅と高さは 1px 以上にしてください';
+  if (width > MAX_SIDE || height > MAX_SIDE) return `1 辺の上限は ${MAX_SIDE}px です`;
+  if (width === doc.width && height === doc.height) return '大きさが変わりません';
+
+  const before = { width: doc.width, height: doc.height, canvases: doc.layers.map((l) => l.canvas), selection: store.selection };
+  const dx = Math.round((width - doc.width) * anchor.x);
+  const dy = Math.round((height - doc.height) * anchor.y);
+  const canvases = doc.layers.map((l) => {
+    const next = makeCanvas(width, height);
+    const ctx = context2d(next);
+    if (mode === 'scale') {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(l.canvas, 0, 0, width, height);
+    } else {
+      ctx.drawImage(l.canvas, dx, dy);
+    }
+    return next;
+  });
+  const apply = (w: number, h: number, list: HTMLCanvasElement[], selection: typeof store.selection) => {
+    doc.width = w;
+    doc.height = h;
+    doc.layers.forEach((l, i) => { l.canvas = list[i]; });
+    store.selection = selection;
+  };
+  apply(width, height, canvases, null);
+  record({
+    label: mode === 'scale' ? '画像の拡大縮小' : 'キャンバスサイズの変更',
+    // 変更前と変更後の両方の画像を保持する
+    bytes: doc.layers.length * (before.width * before.height + width * height) * 4,
+    undo: () => apply(before.width, before.height, before.canvases, before.selection),
+    redo: () => apply(width, height, canvases, null),
+  });
+  changed();
+  return null;
 }
 
 export function selectLayer(id: string) {
