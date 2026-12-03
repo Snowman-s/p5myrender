@@ -36,7 +36,15 @@ const DRAFT = 'draft';
 const themeSlot = new Compartment();
 const editorTheme = () => (getTheme() === 'dark' ? oneDark : []);
 
-export function createP5Dock(commands: Commands): HTMLElement {
+export interface P5Dock {
+  el: HTMLElement;
+  /** エディタの中身を置き換える。エディタの取り消し(Ctrl+Z)で戻せる */
+  setCode(code: string): void;
+  /** Claude に添える、エディタの内容と前回のエラー */
+  snapshot(): { layerName: string | null; code: string; error: { message: string; line?: number } | null };
+}
+
+export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
   const { p5 } = commands;
   /** エディタの取り消し履歴がレイヤーごとに残るように、状態を分けて持つ */
   const states = new Map<string, EditorState>();
@@ -159,6 +167,7 @@ export function createP5Dock(commands: Commands): HTMLElement {
     },
   }, h('option', { value: '' }, 'サンプル…'), ...SAMPLES.map(([name], i) => h('option', { value: i }, name)));
   const target = h('span', { class: 'p5-target' });
+  const chatButton = onChat && h('button', { type: 'button', title: 'Claude チャットを開く/閉じる', onclick: onChat }, 'Claude');
   const collapse = iconButton('chevron', 'p5 パネルの折りたたみ', () => root.classList.toggle('collapsed'));
 
   const resizer = h('div', { class: 'resizer', title: 'ドラッグで高さを変える' });
@@ -184,6 +193,7 @@ export function createP5Dock(commands: Commands): HTMLElement {
       h('span', { class: 'version' }, `p5 ${P5_VERSION}`),
       sample, rasterize,
       h('span', { class: 'spacer' }),
+      chatButton,
       collapse,
     ),
     h('div', { class: 'p5-body' }, editorHost, output),
@@ -220,5 +230,19 @@ export function createP5Dock(commands: Commands): HTMLElement {
 
   store.on('doc', render);
   render();
-  return root;
+
+  function setCode(code: string) {
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: code } });
+  }
+
+  function snapshot() {
+    const layer = currentLayer();
+    const code = editor.state.doc.toString();
+    const found = errors.get(shownKey);
+    // 書き換えた後のコードには、前のエラーの行番号が合わないので添えない
+    const error = found && found.code === code ? { message: found.error.message, line: found.error.line } : null;
+    return { layerName: layer?.name ?? null, code, error };
+  }
+
+  return { el: root, setCode, snapshot };
 }

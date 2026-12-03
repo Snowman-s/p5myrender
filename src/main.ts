@@ -1,3 +1,4 @@
+import * as chatTransport from './chat/transport';
 import { Autosave, loadAutosave } from './io/autosave';
 import * as project from './io/project';
 import { PointerInput } from './input/pointer';
@@ -8,6 +9,7 @@ import { P5Controller } from './p5runner/controller';
 import * as actions from './state/actions';
 import { store } from './state/store';
 import { CanvasView } from './ui/canvas-view';
+import { createChatPanel, type ChatPanel } from './ui/chat-panel';
 import { Commands } from './ui/commands';
 import { h } from './ui/dom';
 import { createLayerPanel } from './ui/layer-panel';
@@ -23,12 +25,19 @@ const view = new CanvasView();
 const pointer = new PointerInput(view);
 const commands = new Commands(view, pointer, new P5Controller());
 
+// パネルとドックは互いを呼ぶので、ドックのボタンからは後で作るパネルを参照する
+let chat: ChatPanel;
+const toggleChat = () => chat.toggle();
+const dock = createP5Dock(commands, toggleChat);
+chat = createChatPanel(commands, dock);
+
 document.getElementById('app')!.append(
-  createMenubar(commands),
+  createMenubar(commands, toggleChat),
   createToolbar(),
   createToolProps(),
-  h('main', { class: 'center' }, view.el, createStatusBar(commands), createP5Dock(commands)),
+  h('main', { class: 'center' }, view.el, createStatusBar(commands), dock.el),
   h('aside', { class: 'right' }, createLayerPanel(commands)),
+  chat.el,
 );
 installShortcuts(commands);
 installFileDrop(commands);
@@ -60,5 +69,5 @@ void (async () => {
 
 // E2E テストから状態と画素を確かめるための入り口(開発時のみ)
 if (import.meta.env.DEV) {
-  Object.assign(window, { __app: { store, commands, actions, renderDocument, project, autosave, restored: restored.promise } });
+  Object.assign(window, { __app: { store, commands, actions, renderDocument, project, autosave, restored: restored.promise, chatTransport } });
 }

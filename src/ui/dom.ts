@@ -45,6 +45,7 @@ const PATHS = {
   lock: 'M6 11h12v9H6z M8 11V8a4 4 0 018 0v3',
   swap: 'M7 4L3 8l4 4 M3 8h14 M17 20l4-4-4-4 M21 16H7',
   folder: 'M3 6h6l2 2h10v11H3z',
+  close: 'M6 6l12 12 M18 6L6 18',
 };
 
 export function icon(name: keyof typeof PATHS): SVGSVGElement {

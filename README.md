@@ -14,6 +14,8 @@ npm run dev          # ブラウザ版(http://localhost:5173)
 
 ブラウザ版は、開発サーバーを使っている間は 5173 番ポートが必要です。すでに使われている場合は起動に失敗します。
 
+「表示 > Claude チャットを開く/閉じる」(または p5 パネルの「Claude」)で、Claude に p5 のコードを相談できます。デスクトップ版だけの機能で、裏で `claude -p` を呼びます。[Claude Code](https://claude.com/claude-code) を入れてログインしておいてください。Claude はファイルやコマンドを使えない設定で動き、返答のコードは「エディタに入れる」「入れて実行」で p5 のエディタに反映します。
+
 ## テスト
 
 ```
@@ -30,7 +32,7 @@ npx tauri build --debug --no-bundle
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
 .\src-tauri\target\debug\p5paint.exe
 # 別の端末で
-node tests/tauri-smoke.mjs
+node tests/tauri-smoke.mjs      # Claude チャットの確認で claude -p を 3 回呼びます。飛ばすときは $env:SKIP_CLAUDE = "1"
 ```
 
 ## 止まらないコードについて

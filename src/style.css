@@ -155,6 +155,28 @@ h2 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; 
 .rename { width: 100%; }
 .paper-row { display: flex; align-items: center; gap: 6px; padding: 4px; border: 1px solid var(--line); border-top: 0; }
 
+/* Claude チャット: 開いているときだけ、右端に列を足す */
+.chat-panel { grid-area: chat; display: none; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-left: 1px solid var(--line); }
+body.chat-open .chat-panel { display: flex; }
+body.chat-open #app { grid-template: "menu menu menu menu menu" auto "tools props center right chat" minmax(0, 1fr) / 44px 200px minmax(0, 1fr) 260px 340px; }
+.chat-header { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.chat-header .icon-button { background: none; border-color: transparent; }
+.chat-notice { margin: 8px; }
+.chat-notice[hidden] { display: none; }
+.chat-log { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
+.msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user { align-self: flex-end; max-width: 90%; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.msg.assistant { display: flex; flex-direction: column; gap: 6px; }
+.msg.error { color: #ff6b6b; }
+:root[data-theme="light"] .msg.error { color: #c01c28; }
+.msg.note { color: var(--muted); }
+.code-block { border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.code-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-bottom: 1px solid var(--line); user-select: none; }
+.code-block pre { margin: 0; padding: 6px 8px; overflow-x: auto; white-space: pre; font-family: Consolas, "BIZ UDGothic", monospace; }
+.chat-footer { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
+.chat-input { width: 100%; resize: vertical; min-height: 48px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 4px 6px; font: inherit; color: inherit; user-select: text; }
+.chat-actions { display: flex; align-items: center; gap: 6px; }
+
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111; border: 1px solid var(--accent); border-radius: 4px; padding: 8px 16px; z-index: 20; pointer-events: none; max-width: 90vw; }
 
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; min-width: 340px; max-width: 520px; }
@@ -186,4 +208,6 @@ dialog.settings { max-width: 560px; max-height: 90vh; overflow-y: auto; }
   .tool-props { left: 44px; width: 220px; transform: translateX(calc(-100% - 44px)); }
   .right { right: 0; width: 260px; transform: translateX(calc(100% + 20px)); }
   .drawer-props-open .tool-props, .drawer-right-open .right { transform: none; }
+  body.chat-open #app { grid-template: "menu menu" auto "tools center" minmax(0, 1fr) / 44px minmax(0, 1fr); }
+  .chat-panel { position: fixed; top: var(--menu-h, 30px); right: 0; bottom: 0; z-index: 9; width: min(360px, calc(100vw - 44px)); box-shadow: 0 0 18px rgba(0,0,0,.5); }
 }

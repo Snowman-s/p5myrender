@@ -87,6 +87,43 @@ await page.getByRole('button', { name: 'PNG 書き出し(用紙を含める)' })
 const name = await download;
 check('PNG 書き出しでダウンロードが始まる', name === 'p5paint.png', name);
 
+// sandbox の iframe で動くユーザーのコードから、Tauri の呼び出し口が見えるかを記録する(見えても claude は会話しかできない)
+await page.getByLabel('p5 のコード').click();
+await page.keyboard.press('Control+a');
+await page.keyboard.insertText('print("ipc:" + typeof window.__TAURI_INTERNALS__);');
+await page.keyboard.press('Control+Enter');
+await page.getByRole('log').getByText(/ipc:/).waitFor({ timeout: 20000 });
+console.log('    iframe から', (await page.getByRole('log').getByText(/ipc:/).last().innerText()).trim());
+
+// Claude チャット: 実際に claude -p を呼ぶ(SKIP_CLAUDE=1 で飛ばす)
+if (!process.env.SKIP_CLAUDE) {
+  await page.getByText('表示', { exact: true }).click();
+  await page.getByRole('button', { name: /Claude チャットを開く/ }).click();
+  const panel = page.getByRole('complementary', { name: 'Claude チャット' });
+  const input = panel.getByLabel('Claude へのメッセージ');
+  check('チャットを使える', await input.isEnabled());
+  const ask = async (text) => {
+    const count = await panel.locator('.msg.assistant, .msg.error').count();
+    await input.fill(text);
+    await input.press('Enter');
+    await panel.locator('.msg.assistant, .msg.error').nth(count).waitFor({ timeout: 120000 });
+    await panel.getByRole('button', { name: '送信' }).and(page.locator(':enabled')).waitFor({ timeout: 120000 });
+    const errorsShown = await panel.locator('.msg.error').allInnerTexts();
+    return { reply: (await panel.locator('.msg.assistant').last().innerText()).trim(), errorsShown };
+  };
+  await panel.getByText('コードを添える').click();
+  const r1 = await ask('合言葉は「みかん42」です。「了解」とだけ返してください');
+  check('claude から返答が来る', r1.reply.length > 0 && r1.errorsShown.length === 0, JSON.stringify(r1));
+  const r2 = await ask('合言葉を、それだけ返してください');
+  check('会話が続く(--resume)', r2.reply.includes('みかん42'), JSON.stringify(r2));
+  await panel.getByText('コードを添える').click();
+  await ask('背景を (0, 0, 255) で塗るだけのコードにしてください');
+  await panel.getByRole('button', { name: '入れて実行' }).last().click();
+  await page.getByRole('log').getByText(/完了|時間切れ|rror/).first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(300);
+  check('返答のコードを入れて実行できる', (await centerColor()).join() === '0,0,255,255', String(await centerColor()));
+}
+
 const external = requests.filter((u) => !/^(about:|blob:|data:|https?:\/\/(tauri\.localhost|ipc\.localhost|localhost:5173))/.test(u));
 check('外部への通信がない', external.length === 0, external.join(' '));
 check('例外がない', problems.length === 0, problems.join(' / '));

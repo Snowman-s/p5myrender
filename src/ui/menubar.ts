@@ -7,7 +7,7 @@ import { getTheme, setTheme } from './theme';
 
 type Item = [label: string, shortcut: string, run: () => void] | null;
 
-export function createMenubar(commands: Commands): HTMLElement {
+export function createMenubar(commands: Commands, toggleChat: () => void): HTMLElement {
   const { view } = commands;
   const menus: [string, Item[]][] = [
     ['ファイル', [
@@ -61,6 +61,8 @@ export function createMenubar(commands: Commands): HTMLElement {
       ['左右反転', '', () => view.flip()],
       null,
       ['配色を切り替え(暗い/明るい)', '', () => setTheme(getTheme() === 'dark' ? 'light' : 'dark')],
+      null,
+      ['Claude チャットを開く/閉じる', '', toggleChat],
     ]],
     ['ヘルプ', [['操作の一覧', '', helpDialog]]],
   ];
