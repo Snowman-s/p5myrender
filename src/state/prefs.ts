@@ -9,10 +9,12 @@ export interface Prefs {
   shortcuts: Record<string, string>;
   /** Claude チャットのパネルを開いているか */
   chatOpen: boolean;
+  /** Claude にアプリの操作を許可するか */
+  chatAllowWrite: boolean;
 }
 
 export const TIMEOUT_RANGE = { min: 1, max: 600 };
-const DEFAULTS: Prefs = { p5TimeoutSec: 15, shortcuts: {}, chatOpen: false };
+const DEFAULTS: Prefs = { p5TimeoutSec: 15, shortcuts: {}, chatOpen: false, chatAllowWrite: true };
 
 export const clampTimeout = (v: number) =>
   Number.isFinite(v) ? Math.min(TIMEOUT_RANGE.max, Math.max(TIMEOUT_RANGE.min, Math.round(v))) : DEFAULTS.p5TimeoutSec;
@@ -24,7 +26,7 @@ function load(): Prefs {
     for (const [id, binding] of Object.entries(raw.shortcuts ?? {})) {
       if (typeof binding === 'string' && binding) shortcuts[id] = binding;
     }
-    return { p5TimeoutSec: clampTimeout(Number(raw.p5TimeoutSec ?? DEFAULTS.p5TimeoutSec)), shortcuts, chatOpen: raw.chatOpen === true };
+    return { p5TimeoutSec: clampTimeout(Number(raw.p5TimeoutSec ?? DEFAULTS.p5TimeoutSec)), shortcuts, chatOpen: raw.chatOpen === true, chatAllowWrite: raw.chatAllowWrite !== false };
   } catch {
     return { ...DEFAULTS, shortcuts: {} };
   }

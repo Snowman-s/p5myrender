@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildPrompt, SYSTEM_PROMPT } from '../../src/chat/prompt';
 import { splitSegments, StreamParser } from '../../src/chat/stream';
+import { History } from '../../src/state/history';
 
 const fixture = readFileSync(new URL('./fixtures/claude-stream.jsonl', import.meta.url), 'utf8').trim().split('\n');
 
@@ -96,5 +97,46 @@ describe('Claude に送る本文', () => {
   it('指示は毎回同じで、p5 の版を含む', () => {
     expect(SYSTEM_PROMPT).toContain('2.4.0');
     expect(SYSTEM_PROMPT).toContain('BELOW');
+  });
+});
+
+describe('Claude の操作の取り消し(履歴のまとめ)', () => {
+  const entry = (log: string[], name: string, bytes = 1) => ({
+    label: name, bytes, undo: () => log.push(`undo ${name}`), redo: () => log.push(`redo ${name}`),
+  });
+
+  it('同じまとまりの操作は 1 つの項目になり、逆順に戻して順に やり直す', () => {
+    const h = new History();
+    const log: string[] = [];
+    const g = { key: {}, label: 'Claude の操作' };
+    h.push(entry(log, 'a', 2), g);
+    h.push(entry(log, 'b', 3), g);
+    expect(h.undoCount).toBe(1);
+    expect(h.undoLabel).toBe('Claude の操作');
+    expect(h.totalBytes).toBe(5);
+    h.undo();
+    expect(log).toEqual(['undo b', 'undo a']);
+    h.redo();
+    expect(log.slice(2)).toEqual(['redo a', 'redo b']);
+    // やり直した後も、同じまとまりに続けて足せる
+    h.push(entry(log, 'c'), g);
+    expect(h.undoCount).toBe(1);
+    expect(h.totalBytes).toBe(6);
+  });
+
+  it('間にほかの操作が入ると、まとまりが分かれる。別の返答も分かれる', () => {
+    const h = new History();
+    const log: string[] = [];
+    const g1 = { key: {}, label: 'Claude の操作' };
+    const g2 = { key: {}, label: 'Claude の操作' };
+    h.push(entry(log, 'a'), g1);
+    h.push(entry(log, 'user'));
+    h.push(entry(log, 'b'), g1);
+    h.push(entry(log, 'c'), g2);
+    expect(h.undoCount).toBe(4);
+    h.undo();
+    h.undo();
+    h.undo();
+    expect(log).toEqual(['undo c', 'undo b', 'undo user']);
   });
 });

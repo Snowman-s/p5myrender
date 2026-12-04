@@ -3,14 +3,30 @@ import { drawLayers, CANVAS_BLEND } from '../engine/compositor';
 import { clampRect, editRegion, pixelEntry } from '../engine/pixel-entry';
 import { makeSelection, Selection } from './selection';
 import { createDoc, createFolder, createLayer, MAX_SIDE, nextName, type Doc } from './document';
-import type { HistoryEntry } from './history';
+import type { HistoryEntry, MergeGroup } from './history';
 import { context2d, isFolder, makeCanvas, maskTarget, type Folder, type Layer, type LayerNode, type P5Info } from './layer';
 import { isInside, leaves, locate, restoreTree, snapshotTree } from './tree';
 import { store } from './store';
 
-export function record(entry: HistoryEntry) {
+let currentGroup: MergeGroup | null = null;
+
+export function record(entry: HistoryEntry, group: MergeGroup | null = currentGroup) {
   store.dirty = true;
-  store.history.push(entry);
+  store.history.push(entry, group ?? undefined);
+}
+
+/**
+ * fn の中で記録した操作を、group のまとまりとして記録する(Claude の 1 回の返答の操作を、1 回の取り消しで戻すため)。
+ * fn は同期で終わること。待つ間にユーザーがした操作まで、まとまりに入らないようにするため
+ */
+export function recordingAs<T>(group: MergeGroup, fn: () => T): T {
+  const prev = currentGroup;
+  currentGroup = group;
+  try {
+    return fn();
+  } finally {
+    currentGroup = prev;
+  }
 }
 
 function changed() {
@@ -204,6 +220,34 @@ export function newP5Info(code: string): P5Info {
 }
 
 export const randomSeedValue = () => Math.floor(Math.random() * 100000);
+
+/** 項目を指定の位置に入れる。選択は変えない */
+export function insertNodeAt(label: string, node: LayerNode, dest: Destination) {
+  structural(label, (doc) => {
+    const target = dest.parent ? dest.parent.children : doc.layers;
+    target.splice(Math.max(0, Math.min(target.length, dest.index)), 0, node);
+    if (dest.parent) dest.parent.open = true;
+  });
+}
+
+/** p5 のコードを、取り消せる操作として変える(エディタで打つ変更は、エディタの取り消しで戻す) */
+export function setP5Code(layer: Layer, code: string) {
+  const p5 = layer.p5!;
+  const from = p5.code;
+  if (from === code) return;
+  p5.code = code;
+  record({ label: 'p5 のコードの変更', bytes: 0, undo: () => { p5.code = from; }, redo: () => { p5.code = code; } });
+  changed();
+}
+
+export function setP5Seed(layer: Layer, seed: number) {
+  const p5 = layer.p5!;
+  const from = p5.seed;
+  if (from === seed) return;
+  p5.seed = seed;
+  record({ label: 'シード値の変更', bytes: 0, undo: () => { p5.seed = from; }, redo: () => { p5.seed = seed; } });
+  changed();
+}
 
 export function addP5Layer(code = store.draftCode): Layer {
   const layer = createLayer(store.doc, nextName(store.doc, 'p5'), newP5Info(code));
@@ -519,7 +563,7 @@ export function rasterizeLayer(layer: Layer) {
 }
 
 /** p5 の実行結果をレイヤーに書き込む。画素と、再現に必要なシード値をまとめて取り消せるようにする */
-export function applyP5Result(layer: Layer, pixels: ImageData, ran: { seed: number; renderedKey: string; ms: number }) {
+export function applyP5Result(layer: Layer, pixels: ImageData, ran: { seed: number; renderedKey: string; ms: number }, group?: MergeGroup) {
   const p5 = layer.p5!;
   const ctx = context2d(layer.canvas);
   const before = ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
@@ -538,6 +582,6 @@ export function applyP5Result(layer: Layer, pixels: ImageData, ran: { seed: numb
     bytes: pixel.bytes,
     undo: () => { pixel.undo(); Object.assign(p5, old); },
     redo: () => { pixel.redo(); Object.assign(p5, next); },
-  });
+  }, group);
   changed();
 }

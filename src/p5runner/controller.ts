@@ -3,6 +3,7 @@ import { composite } from '../engine/compositor';
 import { addP5Layer, applyP5Result, randomSeedValue } from '../state/actions';
 import { context2d, makeCanvas, runKey, type Layer } from '../state/layer';
 import { prefs } from '../state/prefs';
+import type { MergeGroup } from '../state/history';
 import { contains, leaves, treeBelow } from '../state/tree';
 import { store } from '../state/store';
 import type { LogLevel } from './protocol';
@@ -20,6 +21,12 @@ export interface RunnerEvents {
 }
 
 const MAX_LOG_LINES = 500;
+
+export type RunOutcome =
+  | { status: 'done'; ms: number }
+  | { status: 'error'; error: RunError }
+  /** 中止された、または実行中にレイヤーやドキュメントが変わって結果を捨てた */
+  | { status: 'discarded' };
 
 export class P5Controller {
   private runs = new Map<string, RunHandle>();
@@ -56,9 +63,10 @@ export class P5Controller {
     return targets.length;
   }
 
-  async run(layer: Layer): Promise<void> {
+  /** group を渡すと、結果の反映をそのまとまりとして記録する(Claude の操作) */
+  async run(layer: Layer, group?: MergeGroup): Promise<RunOutcome> {
     const p5 = layer.p5;
-    if (!p5) return;
+    if (!p5) return { status: 'discarded' };
     this.runs.get(layer.id)?.abort();
 
     const doc = store.doc;
@@ -95,22 +103,24 @@ export class P5Controller {
     this.events.running();
 
     const result = await handle.result;
-    if (this.runs.get(layer.id) !== handle) return;
+    if (this.runs.get(layer.id) !== handle) return { status: 'discarded' };
     this.runs.delete(layer.id);
     this.events.running();
-    if (result.status === 'aborted') return;
+    if (result.status === 'aborted') return { status: 'discarded' };
     // 実行中にレイヤーが消えたり、ラスタライズされたりした場合は結果を捨てる
-    if (store.doc !== doc || !contains(doc.layers, layer) || layer.p5 !== p5) return;
+    if (store.doc !== doc || !contains(doc.layers, layer) || layer.p5 !== p5) return { status: 'discarded' };
 
     if (result.status === 'done') {
-      applyP5Result(layer, result.pixels, { seed, renderedKey, ms: result.ms });
+      applyP5Result(layer, result.pixels, { seed, renderedKey, ms: result.ms }, group);
       this.events.log('system', `完了 (${Math.round(result.ms)} ms)`);
+      return { status: 'done', ms: result.ms };
     } else {
       p5.lastRun = { ok: false, ms: 0, at: Date.now() };
       const at = result.error.line ? ` (${result.error.line} 行目)` : '';
       this.events.log('error', `${result.error.message}${at}`);
       this.events.error(layer, result.error, code);
       store.emit('doc');
+      return { status: 'error', error: result.error };
     }
   }
 }

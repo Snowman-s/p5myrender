@@ -27,6 +27,10 @@ export function createChatPanel(commands: Commands, dock: P5Dock, tools: ToolHan
     placeholder: 'Enter で送信、Shift+Enter で改行',
   });
   const attach = h('input', { type: 'checkbox', checked: true });
+  const allowWrite = h('input', {
+    type: 'checkbox', checked: prefs.chatAllowWrite,
+    onchange: () => { prefs.chatAllowWrite = allowWrite.checked; savePrefs(); },
+  });
   const sendButton = h('button', { type: 'button', class: 'primary', onclick: () => void send() }, '送信');
   const abortButton = h('button', {
     type: 'button', hidden: true,
@@ -59,6 +63,7 @@ export function createChatPanel(commands: Commands, dock: P5Dock, tools: ToolHan
       input,
       h('div', { class: 'chat-actions' },
         h('label', { class: 'inline', title: 'エディタのコード、ドキュメントの大きさ、前回のエラーを一緒に送る' }, attach, 'コードを添える'),
+        h('label', { class: 'inline', title: 'レイヤーの整理や p5 レイヤーの作成・実行を Claude に任せる。オフのときは読むだけ' }, allowWrite, '操作を許可'),
         h('span', { class: 'spacer' }), abortButton, sendButton,
       ),
     ),
@@ -152,13 +157,14 @@ export function createChatPanel(commands: Commands, dock: P5Dock, tools: ToolHan
     busy = id;
     renderControls();
     const reply = addReply();
+    tools.startReply();
     const stopNotes = tools.onActivity((t) => reply.tool(t));
     const parser = new StreamParser();
     // コールバックの中で書き換えるので、型が null に絞られないように入れ物に入れる
     const got: { result: Extract<ChatEvent, { kind: 'result' }> | null } = { result: null };
     try {
       const exit = await transport.send(
-        { id, prompt: buildPrompt(message, context), systemPrompt: SYSTEM_PROMPT, sessionId, allowWrite: false },
+        { id, prompt: buildPrompt(message, context), systemPrompt: SYSTEM_PROMPT, sessionId, allowWrite: allowWrite.checked },
         (line) => {
           for (const ev of parser.parse(line)) {
             if (ev.kind === 'session') sessionId = ev.sessionId;
@@ -182,6 +188,7 @@ export function createChatPanel(commands: Commands, dock: P5Dock, tools: ToolHan
       addMessage('error', e instanceof Error ? e.message : String(e));
     } finally {
       stopNotes();
+      if (tools.wrote) addMessage('note', 'この返答での変更は、取り消し(Ctrl+Z)でまとめて戻せます');
       busy = null;
       renderControls();
     }

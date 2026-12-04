@@ -176,7 +176,7 @@ body.chat-open #app { grid-template: "menu menu menu menu menu" auto "tools prop
 .code-block pre { margin: 0; padding: 6px 8px; overflow-x: auto; white-space: pre; font-family: Consolas, "BIZ UDGothic", monospace; }
 .chat-footer { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); }
 .chat-input { width: 100%; resize: vertical; min-height: 48px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 4px 6px; font: inherit; color: inherit; user-select: text; }
-.chat-actions { display: flex; align-items: center; gap: 6px; }
+.chat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111; border: 1px solid var(--accent); border-radius: 4px; padding: 8px 16px; z-index: 20; pointer-events: none; max-width: 90vw; }
 

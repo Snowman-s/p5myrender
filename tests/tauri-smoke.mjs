@@ -117,7 +117,10 @@ if (!process.env.SKIP_CLAUDE) {
   const r2 = await ask('合言葉を、それだけ返してください');
   check('会話が続く(--resume)', r2.reply.includes('みかん42'), JSON.stringify(r2));
   await panel.getByText('コードを添える').click();
+  // 操作を許可しているとツールで直接書き換えるので、コードブロックで返させるためにオフにする
+  await panel.getByText('操作を許可').click();
   await ask('背景を (0, 0, 255) で塗るだけのコードにしてください');
+  await panel.getByText('操作を許可').click();
   await panel.getByRole('button', { name: '入れて実行' }).last().click();
   await page.getByRole('log').getByText(/完了|時間切れ|rror/).first().waitFor({ timeout: 20000 });
   await page.waitForTimeout(300);
@@ -128,6 +131,26 @@ if (!process.env.SKIP_CLAUDE) {
   const r3 = await ask('今のキャンバスは何色で塗られていますか。ツールで実際に見て、色の名前を一言で答えてください');
   const notes = await panel.locator('.tool-note').allInnerTexts();
   check('MCP でキャンバスを見て答える', /青|blue/i.test(r3.reply) && notes.includes('キャンバスを見ています'), JSON.stringify({ ...r3, notes }));
+
+  // MCP の操作: p5 レイヤーを作って実行させ、取り消し 1 回で戻るか
+  await panel.getByRole('button', { name: '新しい会話' }).click();
+  const r4 = await ask('一番上に新しい p5 レイヤーを作り、背景を (255, 128, 0) で塗るだけのコードで実行してください');
+  await page.waitForTimeout(300);
+  const notes4 = await panel.locator('.tool-note').allInnerTexts();
+  check('Claude が p5 レイヤーを作って実行する', (await centerColor()).join() === '255,128,0,255' && notes4.some((n) => n.includes('実行: 完了')),
+    JSON.stringify({ color: await centerColor(), notes4, reply: r4.reply }));
+  await page.getByText('編集', { exact: true }).click();
+  await page.getByRole('button', { name: /^取り消し/ }).click();
+  await page.waitForTimeout(300);
+  check('Claude の操作を取り消し 1 回で戻せる', (await centerColor()).join() === '0,0,255,255', String(await centerColor()));
+
+  // MCP の操作: レイヤーの整理
+  const r5 = await ask('「整理」という名前のフォルダーを作り、今あるレイヤーを全部その中に入れてください');
+  const folders = await page.locator('.layers li.folder .layer-name').allInnerTexts();
+  const rows = await page.locator('.layers li').count();
+  const notes5 = await panel.locator('.tool-note').allInnerTexts();
+  check('Claude がレイヤーを整理する', folders.includes('整理') && notes5.some((n) => n.includes('移動')),
+    JSON.stringify({ folders, rows, notes5: notes5.slice(-6), reply: r5.reply }));
   await panel.getByText('コードを添える').click();
 }
 

@@ -25,11 +25,18 @@ async function open(page: Page) {
   await page.evaluate(() => (window as any).__app.restored);
 }
 
-test('一覧には読むツールだけが出て、知らないツールはエラーになる', async ({ page }) => {
+test('操作を許可していないときは読むツールだけが出て、書き込みは断る。知らないツールはエラー', async ({ page }) => {
   await open(page);
   const list = await page.evaluate(() => (window as any).__app.tools.handle('tools/list', {}, false));
   expect(list.tools.map((t: any) => t.name)).toEqual(['get_document', 'get_canvas', 'get_layer_image', 'get_layer_code', 'get_console']);
-  for (const t of list.tools) expect(t.inputSchema.type).toBe('object');
+  const all = await page.evaluate(() => (window as any).__app.tools.handle('tools/list', {}, true));
+  expect(all.tools.length).toBe(19);
+  for (const t of all.tools) expect(t.inputSchema.type).toBe('object');
+  // 操作を許可していないときは、一覧に無いツールを呼ばれても断る
+  const refused = await call(page, 'create_folder', {}, false);
+  expect(refused.isError).toBe(true);
+  expect(refused.content[0].text).toContain('許可していません');
+  expect(await page.evaluate(() => (window as any).__app.store.doc.layers.length)).toBe(1);
   const r = await call(page, 'no_such_tool');
   expect(r.isError).toBe(true);
   await expect(page.evaluate(() => (window as any).__app.tools.handle('resources/list', {}, false))).rejects.toThrow(/未対応/);
@@ -125,7 +132,8 @@ test('返答の途中にツールを使うと、返答の欄に記録が並ぶ',
   const input = page.getByLabel('Claude へのメッセージ');
   await input.fill('絵を見て');
   await input.press('Enter');
-  expect(await page.evaluate(() => (window as any).__chat.req.allowWrite)).toBe(false);
+  // 操作の許可は既定でオン
+  expect(await page.evaluate(() => (window as any).__chat.req.allowWrite)).toBe(true);
   const line = (text: string) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
   await page.evaluate((l) => (window as any).__chat.pending.onLine(l), line('見てみます。'));
   await call(page, 'get_canvas', { max_size: 64 });

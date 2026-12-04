@@ -31,7 +31,7 @@ const commands = new Commands(view, pointer, new P5Controller());
 let chat: ChatPanel;
 const toggleChat = () => chat.toggle();
 const dock = createP5Dock(commands, toggleChat);
-const tools = createToolHandler({ consoleLines: dock.consoleLines });
+const tools = createToolHandler({ consoleLines: dock.consoleLines, commands });
 installMcpBridge(tools);
 chat = createChatPanel(commands, dock, tools);
 
