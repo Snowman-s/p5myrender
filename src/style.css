@@ -170,6 +170,7 @@ body.chat-open #app { grid-template: "menu menu menu menu menu" auto "tools prop
 .msg.error { color: #ff6b6b; }
 :root[data-theme="light"] .msg.error { color: #c01c28; }
 .msg.note { color: var(--muted); }
+.tool-note { color: var(--muted); font-size: 11px; padding-left: 8px; border-left: 2px solid var(--line); }
 .code-block { border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
 .code-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-bottom: 1px solid var(--line); user-select: none; }
 .code-block pre { margin: 0; padding: 6px 8px; overflow-x: auto; white-space: pre; font-family: Consolas, "BIZ UDGothic", monospace; }

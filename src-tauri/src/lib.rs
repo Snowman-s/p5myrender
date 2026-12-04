@@ -1,4 +1,5 @@
 mod claude;
+mod mcp;
 
 use tauri::Manager;
 
@@ -6,8 +7,9 @@ use tauri::Manager;
 pub fn run() {
   tauri::Builder::default()
     .manage(claude::Running::default())
-    .invoke_handler(tauri::generate_handler![claude::claude_send, claude::claude_abort])
+    .invoke_handler(tauri::generate_handler![claude::claude_send, claude::claude_abort, mcp::mcp_reply])
     .setup(|app| {
+      app.manage(mcp::start(app.handle().clone())?);
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()

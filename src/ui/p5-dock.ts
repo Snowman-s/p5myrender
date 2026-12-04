@@ -42,7 +42,12 @@ export interface P5Dock {
   setCode(code: string): void;
   /** Claude に添える、エディタの内容と前回のエラー */
   snapshot(): { layerName: string | null; code: string; error: { message: string; line?: number } | null };
+  /** 直近の実行のコンソールの出力(Claude のツールに渡す) */
+  consoleLines(): string[];
 }
+
+/** Claude に渡すコンソールの行数の上限 */
+const CONSOLE_KEEP = 200;
 
 export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
   const { p5 } = commands;
@@ -211,9 +216,15 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     root.classList.toggle('running', running);
   }
 
+  let recent: string[] = [];
   p5.events = {
-    clear: () => output.replaceChildren(),
+    clear: () => {
+      output.replaceChildren();
+      recent = [];
+    },
     log: (level, text) => {
+      recent.push(level === 'log' ? text : `[${level}] ${text}`);
+      if (recent.length > CONSOLE_KEEP) recent.shift();
       output.append(h('div', { class: `line ${level}` }, text));
       output.scrollTop = output.scrollHeight;
     },
@@ -244,5 +255,5 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     return { layerName: layer?.name ?? null, code, error };
   }
 
-  return { el: root, setCode, snapshot };
+  return { el: root, setCode, snapshot, consoleLines: () => [...recent] };
 }

@@ -3,11 +3,13 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
+
+use crate::mcp::{Mcp, SERVER_NAME};
 
 /// 中止とアプリの終了で止められるように、動いている claude を要求の ID ごとに持つ
 #[derive(Default)]
@@ -54,6 +56,10 @@ fn spawn(args: &[String], cwd: &Path) -> Result<Child, String> {
   for program in candidates() {
     let mut cmd = Command::new(&program);
     cmd.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // -p は既定で MCP の接続を待たずに答え始め、最初の応答でツールが見えないので、接続を待たせる
+    cmd.env("MCP_CONNECTION_NONBLOCKING", "false");
+    // HTTP の MCP のツールは約 60 秒で切れるので、p5 の実行を待つツールのために延ばす(ミリ秒)
+    cmd.env("MCP_TOOL_TIMEOUT", "900000");
     #[cfg(windows)]
     {
       // リリース版はコンソールの無いアプリなので、送るたびに黒い窓が出ないようにする
@@ -76,6 +82,7 @@ pub async fn claude_send(
   prompt: String,
   system_prompt: String,
   session_id: Option<String>,
+  allow_write: bool,
   on_event: Channel<ChatMessage>,
 ) -> Result<(), String> {
   if let Some(s) = &session_id {
@@ -87,7 +94,10 @@ pub async fn claude_send(
   let cwd = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("claude-chat");
   std::fs::create_dir_all(&cwd).map_err(|e| e.to_string())?;
 
-  // ファイル・コマンド・MCP・スキルを使わせず、会話だけにする
+  // 組み込みのツール・ほかの MCP・スキルは使わせず、このアプリの MCP だけを許可する。
+  // 操作を許可しないときは、MCP の側で書き込みのツールを隠し、呼ばれても断る
+  let mcp = app.state::<Arc<Mcp>>().inner().clone();
+  let token = mcp.open_session(allow_write);
   let mut args: Vec<String> = [
     "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
     "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
@@ -95,6 +105,10 @@ pub async fn claude_send(
   .iter()
   .map(|s| s.to_string())
   .collect();
+  args.push("--mcp-config".into());
+  args.push(mcp.config(&token));
+  args.push("--allowedTools".into());
+  args.push(format!("mcp__{SERVER_NAME}"));
   // 値が「-」で始まってもオプションと取り違えられないように、= でつなぐ
   args.push(format!("--system-prompt={system_prompt}"));
   if let Some(s) = session_id {
@@ -102,7 +116,7 @@ pub async fn claude_send(
     args.push(s);
   }
 
-  tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+  let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
     let mut child = spawn(&args, &cwd)?;
     // 本文はコマンドラインの長さの上限と引用の問題を避けるため、標準入力で渡す
     let mut stdin = child.stdin.take().unwrap();
@@ -145,7 +159,10 @@ pub async fn claude_send(
     Ok(())
   })
   .await
-  .map_err(|e| e.to_string())?
+  .map_err(|e| e.to_string());
+  // 終わった(中止された)claude のトークンでは、もう操作させない
+  mcp.close_session(&token);
+  result?
 }
 
 #[tauri::command]

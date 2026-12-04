@@ -1,3 +1,5 @@
+import { installMcpBridge } from './chat/mcp-bridge';
+import { createToolHandler } from './chat/tools';
 import * as chatTransport from './chat/transport';
 import { Autosave, loadAutosave } from './io/autosave';
 import * as project from './io/project';
@@ -29,7 +31,9 @@ const commands = new Commands(view, pointer, new P5Controller());
 let chat: ChatPanel;
 const toggleChat = () => chat.toggle();
 const dock = createP5Dock(commands, toggleChat);
-chat = createChatPanel(commands, dock);
+const tools = createToolHandler({ consoleLines: dock.consoleLines });
+installMcpBridge(tools);
+chat = createChatPanel(commands, dock, tools);
 
 document.getElementById('app')!.append(
   createMenubar(commands, toggleChat),
@@ -69,5 +73,5 @@ void (async () => {
 
 // E2E テストから状態と画素を確かめるための入り口(開発時のみ)
 if (import.meta.env.DEV) {
-  Object.assign(window, { __app: { store, commands, actions, renderDocument, project, autosave, restored: restored.promise, chatTransport } });
+  Object.assign(window, { __app: { store, commands, actions, renderDocument, project, autosave, restored: restored.promise, chatTransport, tools } });
 }

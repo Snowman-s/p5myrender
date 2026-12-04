@@ -6,6 +6,8 @@ export interface ChatRequest {
   prompt: string;
   systemPrompt: string;
   sessionId: string | null;
+  /** Claude にアプリの操作(書き込みのツール)を許可するか */
+  allowWrite: boolean;
 }
 
 export interface ChatExit {

@@ -122,6 +122,13 @@ if (!process.env.SKIP_CLAUDE) {
   await page.getByRole('log').getByText(/完了|時間切れ|rror/).first().waitFor({ timeout: 20000 });
   await page.waitForTimeout(300);
   check('返答のコードを入れて実行できる', (await centerColor()).join() === '0,0,255,255', String(await centerColor()));
+  // MCP: コードを添えずに聞き、Claude が自分でキャンバスを見て答えられるか
+  await panel.getByRole('button', { name: '新しい会話' }).click();
+  await panel.getByText('コードを添える').click();
+  const r3 = await ask('今のキャンバスは何色で塗られていますか。ツールで実際に見て、色の名前を一言で答えてください');
+  const notes = await panel.locator('.tool-note').allInnerTexts();
+  check('MCP でキャンバスを見て答える', /青|blue/i.test(r3.reply) && notes.includes('キャンバスを見ています'), JSON.stringify({ ...r3, notes }));
+  await panel.getByText('コードを添える').click();
 }
 
 const external = requests.filter((u) => !/^(about:|blob:|data:|https?:\/\/(tauri\.localhost|ipc\.localhost|localhost:5173))/.test(u));

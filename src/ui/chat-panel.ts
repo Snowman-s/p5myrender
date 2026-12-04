@@ -1,6 +1,7 @@
 /** Claude と話すパネル。claude -p をデスクトップ版の裏で呼び、返答のコードを p5 のエディタに入れられる */
 import { buildPrompt, SYSTEM_PROMPT } from '../chat/prompt';
 import { splitSegments, StreamParser, type ChatEvent } from '../chat/stream';
+import type { ToolHandler } from '../chat/tools';
 import { getTransport, onTransportChange } from '../chat/transport';
 import { prefs, savePrefs } from '../state/prefs';
 import { store } from '../state/store';
@@ -14,7 +15,7 @@ export interface ChatPanel {
   toggle(open?: boolean): void;
 }
 
-export function createChatPanel(commands: Commands, dock: P5Dock): ChatPanel {
+export function createChatPanel(commands: Commands, dock: P5Dock, tools: ToolHandler): ChatPanel {
   let sessionId: string | null = null;
   let busy: number | null = null;
   let nextId = 1;
@@ -101,29 +102,40 @@ export function createChatPanel(commands: Commands, dock: P5Dock): ChatPanel {
     );
   }
 
-  /** 返答の欄。流れてくる途中は、描き直しを 1 フレームに 1 回にまとめる */
+  /** 返答の欄。本文と、ツールで見たこと・したことの記録を、届いた順に並べる。描き直しは 1 フレームに 1 回にまとめる */
   function addReply() {
     const el = h('div', { class: 'msg assistant' }, h('span', { class: 'hint' }, '考えています…'));
     log.append(el);
     scrollToEnd();
-    let text = '';
+    const parts: { kind: 'text' | 'tool'; text: string }[] = [];
     let frame = 0;
     const draw = (done: boolean) => {
       const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
-      el.replaceChildren(...splitSegments(text).map((s) =>
-        s.kind === 'text' ? h('div', { class: 'text' }, s.text) : codeBlock(s.code, done || s.closed)));
+      el.replaceChildren(...parts.flatMap((p) => p.kind === 'tool'
+        ? [h('div', { class: 'tool-note' }, p.text)]
+        : splitSegments(p.text).map((s) => s.kind === 'text' ? h('div', { class: 'text' }, s.text) : codeBlock(s.code, done || s.closed))));
       // 読み返しているときに、勝手に下へ動かさない
       if (atEnd) scrollToEnd();
     };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(false); });
+    };
     return {
       append(t: string) {
-        text += t;
-        if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(false); });
+        const last = parts.at(-1);
+        if (last?.kind === 'text') last.text += t;
+        else parts.push({ kind: 'text', text: t });
+        schedule();
       },
-      finish(final: string) {
+      tool(t: string) {
+        parts.push({ kind: 'tool', text: t });
+        schedule();
+      },
+      /** 流れてきた本文が無ければ、結果の本文を使う */
+      finish(fallback: string) {
         cancelAnimationFrame(frame);
-        text = final;
-        if (text) draw(true);
+        if (!parts.some((p) => p.kind === 'text' && p.text.trim()) && fallback) parts.push({ kind: 'text', text: fallback });
+        if (parts.length) draw(true);
         else el.remove();
       },
     };
@@ -140,17 +152,17 @@ export function createChatPanel(commands: Commands, dock: P5Dock): ChatPanel {
     busy = id;
     renderControls();
     const reply = addReply();
+    const stopNotes = tools.onActivity((t) => reply.tool(t));
     const parser = new StreamParser();
-    let streamed = '';
     // コールバックの中で書き換えるので、型が null に絞られないように入れ物に入れる
     const got: { result: Extract<ChatEvent, { kind: 'result' }> | null } = { result: null };
     try {
       const exit = await transport.send(
-        { id, prompt: buildPrompt(message, context), systemPrompt: SYSTEM_PROMPT, sessionId },
+        { id, prompt: buildPrompt(message, context), systemPrompt: SYSTEM_PROMPT, sessionId, allowWrite: false },
         (line) => {
           for (const ev of parser.parse(line)) {
             if (ev.kind === 'session') sessionId = ev.sessionId;
-            else if (ev.kind === 'text') { streamed += ev.text; reply.append(ev.text); }
+            else if (ev.kind === 'text') reply.append(ev.text);
             else got.result = ev;
           }
         },
@@ -158,17 +170,18 @@ export function createChatPanel(commands: Commands, dock: P5Dock): ChatPanel {
       const r = got.result;
       if (r?.sessionId) sessionId = r.sessionId;
       if (r?.ok) {
-        reply.finish(r.text || streamed);
+        reply.finish(r.text);
       } else {
-        reply.finish(streamed);
+        reply.finish('');
         if (r) addMessage('error', r.text);
         else if (exit.aborted) addMessage('note', '中止しました');
         else addMessage('error', exit.stderr.trim() || `claude が終了コード ${exit.code ?? '不明'} で終わりました`);
       }
     } catch (e) {
-      reply.finish(streamed);
+      reply.finish('');
       addMessage('error', e instanceof Error ? e.message : String(e));
     } finally {
+      stopNotes();
       busy = null;
       renderControls();
     }
