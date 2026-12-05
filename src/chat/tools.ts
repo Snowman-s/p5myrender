@@ -182,7 +182,7 @@ function p5Layer(args: Record<string, unknown>): Layer {
 /** 実行して、結果とコンソールを返す */
 async function runAndReport(layer: Layer, ctx: ToolCtx, prefix = ''): Promise<ToolResult> {
   ctx.note(`「${layer.name}」を実行しています`);
-  const outcome: RunOutcome = await ctx.deps.commands.p5.run(layer, ctx.group);
+  const outcome: RunOutcome = await ctx.deps.commands.p5.run(layer, { group: ctx.group });
   const status = { done: '完了', error: 'エラー', discarded: '中止' }[outcome.status];
   ctx.note(`「${layer.name}」の実行: ${status}`);
   const report = {

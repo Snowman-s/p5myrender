@@ -119,6 +119,16 @@ h2 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; 
 .p5-body { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
 .editor { flex: 2; min-width: 0; user-select: text; }
 .editor .cm-editor { height: 100%; font-size: 13px; }
+.p5-params { flex: 0 0 220px; min-width: 0; overflow: auto; border-left: 1px solid var(--line); padding: 4px 8px; }
+.p5-params[hidden] { display: none; }
+.p5-params .param { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 6px; margin-bottom: 6px; }
+.p5-params .param .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p5-params .param .value { color: var(--muted); font-variant-numeric: tabular-nums; }
+.p5-params .param input[type=range] { grid-column: 1 / -1; grid-row: 2; width: 100%; margin: 0; }
+.p5-params .param.color input, .p5-params .param.boolean input { grid-column: 2; grid-row: 1; }
+.p5-params .param.color .value, .p5-params .param.boolean .value { display: none; }
+.p5-params .note { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+.p5-params .note[hidden] { display: none; }
 .console { flex: 1; min-width: 0; overflow: auto; border-left: 1px solid var(--line); padding: 4px 8px; font-family: Consolas, "BIZ UDGothic", monospace; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 .console .system { color: var(--muted); }
 .console .warn { color: #e5c07b; }

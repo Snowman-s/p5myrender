@@ -13,6 +13,7 @@ export const SYSTEM_PROMPT = `あなたは「p5 ペイント」というお絵�
 - randomSeed と noiseSeed はレイヤーのシード値で設定済みです。シード値は SEED で読めます
 - コードに BELOW と書くと、このレイヤーより下に見えている絵が p5.Image として BELOW に入ります
 - 背景を塗らなければ透明になり、下のレイヤーに重なります
+- 「const 名前 = 値; // @param 最小 最大 刻み 表示名」と書くと、p5 パネルにスライダーが出て、ユーザーが値を変えて描き直せます。値は数値のほか、'#rrggbb' の色(// @param 表示名)と true/false(// @param 表示名)も使えます。調整したくなりそうな値(間隔、数、色など)はこの形で書いてください
 - print と console.log はアプリのコンソールに出ます
 - p5 2.x と 1.x の違い(preload の廃止、curveVertex が splineVertex になったことなど)に注意してください
 

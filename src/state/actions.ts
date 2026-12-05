@@ -562,26 +562,52 @@ export function rasterizeLayer(layer: Layer) {
   changed();
 }
 
+type P5Meta = Pick<P5Info, 'seed' | 'renderedKey' | 'lastRun'>;
+const p5Meta = (m: P5Info): P5Meta => ({ seed: m.seed, renderedKey: m.renderedKey, lastRun: m.lastRun });
+
+/** 記録しない実行を続けた後で、まとめて 1 回の取り消しで戻す先 */
+export interface P5Baseline {
+  pixels: ImageData;
+  meta: P5Meta;
+}
+
+export function captureP5Baseline(layer: Layer): P5Baseline {
+  const { width, height } = layer.canvas;
+  return { pixels: context2d(layer.canvas).getImageData(0, 0, width, height), meta: p5Meta(layer.p5!) };
+}
+
+export interface ApplyP5Options {
+  group?: MergeGroup;
+  /** false なら履歴に記録しない(スライダーを動かしている間の途中経過と、自動の再実行) */
+  record?: boolean;
+  /** 記録するとき、取り消しで戻す先。省くと書き込む直前の状態 */
+  baseline?: P5Baseline;
+}
+
 /** p5 の実行結果をレイヤーに書き込む。画素と、再現に必要なシード値をまとめて取り消せるようにする */
-export function applyP5Result(layer: Layer, pixels: ImageData, ran: { seed: number; renderedKey: string; ms: number }, group?: MergeGroup) {
+export function applyP5Result(layer: Layer, pixels: ImageData, ran: { seed: number; renderedKey: string; ms: number }, opts: ApplyP5Options = {}) {
   const p5 = layer.p5!;
   const ctx = context2d(layer.canvas);
-  const before = ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
+  const recording = opts.record !== false;
+  const base = recording ? (opts.baseline ?? captureP5Baseline(layer)) : null;
   ctx.putImageData(pixels, 0, 0);
-  const after = ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
-  const meta = (m: P5Info) => ({ seed: m.seed, renderedKey: m.renderedKey, lastRun: m.lastRun });
-  const old = meta(p5);
   // 毎回ランダムでも同じ絵を再現できるように、使ったシード値をレイヤーに残す
   p5.seed = ran.seed;
   p5.renderedKey = ran.renderedKey;
   p5.lastRun = { ok: true, ms: ran.ms, at: Date.now() };
-  const next = { ...meta(p5), seed: ran.seed };
-  const pixel = pixelEntry('p5 実行', layer, 0, 0, before, after);
-  record({
-    label: pixel.label,
-    bytes: pixel.bytes,
-    undo: () => { pixel.undo(); Object.assign(p5, old); },
-    redo: () => { pixel.redo(); Object.assign(p5, next); },
-  }, group);
+  if (!base) {
+    store.dirty = true;
+  } else {
+    const { pixels: before, meta: old } = base;
+    const after = ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
+    const next = p5Meta(p5);
+    const pixel = pixelEntry('p5 実行', layer, 0, 0, before, after);
+    record({
+      label: pixel.label,
+      bytes: pixel.bytes,
+      undo: () => { pixel.undo(); Object.assign(p5, old); },
+      redo: () => { pixel.redo(); Object.assign(p5, next); },
+    }, opts.group);
+  }
   changed();
 }

@@ -1,9 +1,8 @@
 /** レイヤーと p5 ランナーをつなぐ。実行の開始・中断と、結果の反映 */
 import { composite } from '../engine/compositor';
-import { addP5Layer, applyP5Result, randomSeedValue } from '../state/actions';
+import { addP5Layer, applyP5Result, randomSeedValue, type ApplyP5Options } from '../state/actions';
 import { context2d, makeCanvas, runKey, type Layer } from '../state/layer';
 import { prefs } from '../state/prefs';
-import type { MergeGroup } from '../state/history';
 import { contains, leaves, treeBelow } from '../state/tree';
 import { store } from '../state/store';
 import type { LogLevel } from './protocol';
@@ -27,6 +26,11 @@ export type RunOutcome =
   | { status: 'error'; error: RunError }
   /** 中止された、または実行中にレイヤーやドキュメントが変わって結果を捨てた */
   | { status: 'discarded' };
+
+export interface RunOptions extends ApplyP5Options {
+  /** 「実行ごとにランダム」でも今のシード値で実行する(スライダーで値だけを変えて見比べるため) */
+  keepSeed?: boolean;
+}
 
 export class P5Controller {
   private runs = new Map<string, RunHandle>();
@@ -63,8 +67,8 @@ export class P5Controller {
     return targets.length;
   }
 
-  /** group を渡すと、結果の反映をそのまとまりとして記録する(Claude の操作) */
-  async run(layer: Layer, group?: MergeGroup): Promise<RunOutcome> {
+  /** opts.group を渡すと、結果の反映をそのまとまりとして記録する(Claude の操作) */
+  async run(layer: Layer, opts: RunOptions = {}): Promise<RunOutcome> {
     const p5 = layer.p5;
     if (!p5) return { status: 'discarded' };
     this.runs.get(layer.id)?.abort();
@@ -72,7 +76,7 @@ export class P5Controller {
     const doc = store.doc;
     const code = p5.code;
     // 取り消しで実行前のシード値に戻せるように、反映は成功してから行う
-    const seed = p5.randomizeSeed ? randomSeedValue() : p5.seed;
+    const seed = p5.randomizeSeed && !opts.keepSeed ? randomSeedValue() : p5.seed;
     const renderedKey = runKey({ code, seed, version: p5.version });
 
     this.events.clear();
@@ -111,7 +115,7 @@ export class P5Controller {
     if (store.doc !== doc || !contains(doc.layers, layer) || layer.p5 !== p5) return { status: 'discarded' };
 
     if (result.status === 'done') {
-      applyP5Result(layer, result.pixels, { seed, renderedKey, ms: result.ms }, group);
+      applyP5Result(layer, result.pixels, { seed, renderedKey, ms: result.ms }, opts);
       this.events.log('system', `完了 (${Math.round(result.ms)} ms)`);
       return { status: 'done', ms: result.ms };
     } else {

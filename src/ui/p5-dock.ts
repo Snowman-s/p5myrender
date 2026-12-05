@@ -1,4 +1,4 @@
-/** 画面下部の p5 パネル: エディタ、実行、シード値、コンソール */
+/** 画面下部の p5 パネル: エディタ、実行、シード値、パラメーター、コンソール */
 import { indentWithTab } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
@@ -12,9 +12,10 @@ import focusLines from '../p5runner/samples/focus-lines.js?raw';
 import halftone from '../p5runner/samples/halftone.js?raw';
 import polkaDots from '../p5runner/samples/polka-dots.js?raw';
 import screenTone from '../p5runner/samples/screen-tone.js?raw';
-import { randomSeedValue } from '../state/actions';
+import { captureP5Baseline, randomSeedValue, type P5Baseline } from '../state/actions';
 import { isStale, type Layer } from '../state/layer';
 import { store } from '../state/store';
+import { formatParam, paramShape, parseParams, type Param } from '../p5runner/params';
 import type { RunError } from '../p5runner/runner';
 import { P5_VERSION } from '../p5runner/runner';
 import type { Commands } from './commands';
@@ -74,6 +75,7 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
         EditorView.updateListener.of((u) => {
           if (!u.docChanged) return;
           const text = u.state.doc.toString();
+          refreshParams(text);
           const layer = currentLayer();
           if (layer && layer.id === shownKey) {
             layer.p5!.code = text;
@@ -100,6 +102,94 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     editor.dispatch({ effects });
   });
   const output = h('div', { class: 'console', role: 'log', 'aria-label': 'コンソール' });
+
+  // --- パラメーター(コードの「// @param」の注記から作るスライダーなど) ---
+  const paramList = h('div', { class: 'list' });
+  const draftNote = h('p', { class: 'note' }, '実行して p5 レイヤーにすると、動かすたびに描き直します');
+  const paramsBox = h('div', { class: 'p5-params', role: 'group', 'aria-label': 'パラメーター', hidden: true }, paramList, draftNote);
+  let shape = '';
+  /** 作った部品と、値を表示し直す処理(並びは parseParams の順) */
+  let paramViews: { row: HTMLElement; input: HTMLInputElement; show(p: Param): void }[] = [];
+
+  function refreshParams(code = editor.state.doc.toString()) {
+    const params = parseParams(code);
+    const next = paramShape(params);
+    // 動かしている最中に部品を作り直すとドラッグが切れるので、形が変わったときだけ作り直す
+    if (next !== shape) {
+      shape = next;
+      paramViews = params.map((p, i) => paramView(p, i));
+      paramList.replaceChildren(...paramViews.map((v) => v.row));
+    }
+    params.forEach((p, i) => paramViews[i].show(p));
+    paramsBox.hidden = params.length === 0;
+    draftNote.hidden = !!currentLayer();
+  }
+
+  function paramView(p: Param, index: number) {
+    const value = h('span', { class: 'value' });
+    const input = h('input', {
+      type: p.kind === 'number' ? 'range' : p.kind === 'color' ? 'color' : 'checkbox',
+      'aria-label': p.label,
+      'data-param': p.name,
+    }) as HTMLInputElement;
+    if (p.kind === 'number') Object.assign(input, { min: String(p.min), max: String(p.max), step: String(p.step) });
+    const read = () => (p.kind === 'number' ? Number(input.value) : p.kind === 'color' ? input.value : input.checked);
+    // 動かしている間は途中経過として描き直し、離したときに 1 回の取り消しで戻せる操作として記録する
+    if (p.kind !== 'boolean') input.addEventListener('input', () => setParam(index, read(), false));
+    input.addEventListener('change', () => setParam(index, read(), true));
+    const row = h('label', { class: `param ${p.kind}` }, h('span', { class: 'name', title: p.name }, p.label), input, value);
+    return {
+      row,
+      input,
+      show(q: Param) {
+        value.textContent = q.kind === 'number' ? formatParam(q, q.value) : q.kind === 'color' ? q.value : '';
+        if (document.activeElement === input) return;
+        if (q.kind === 'boolean') input.checked = q.value;
+        else input.value = String(q.value);
+      },
+    };
+  }
+
+  /** スライダーで変えた値の実行。同時に 1 つだけ走らせ、終わったら最新の値でもう一度実行する */
+  let tweak: { layer: Layer; baseline: P5Baseline } | null = null;
+  let tweakPending: 'preview' | 'final' | null = null;
+  let tweakRunning = false;
+
+  function setParam(index: number, value: number | string | boolean, final: boolean) {
+    const p = parseParams(editor.state.doc.toString())[index];
+    if (!p) return;
+    const text = formatParam(p, value);
+    if (text !== editor.state.doc.sliceString(p.from, p.to)) {
+      editor.dispatch({ changes: { from: p.from, to: p.to, insert: text }, userEvent: 'input.param' });
+    }
+    const layer = currentLayer();
+    // 下書きを実行すると新しいレイヤーが増えていくので、コードだけを変える
+    if (!layer) return;
+    if (tweak?.layer !== layer) tweak = { layer, baseline: captureP5Baseline(layer) };
+    tweakPending = final || tweakPending === 'final' ? 'final' : 'preview';
+    void pumpTweak();
+  }
+
+  async function pumpTweak() {
+    if (tweakRunning) return;
+    tweakRunning = true;
+    try {
+      while (tweakPending && tweak) {
+        const t = tweak;
+        const final = tweakPending === 'final';
+        tweakPending = null;
+        if (!final) {
+          await p5.run(t.layer, { keepSeed: true, record: false });
+          continue;
+        }
+        await p5.run(t.layer, { keepSeed: true, baseline: t.baseline });
+        // 記録した後にまた動かしていたら、今の状態を次の取り消しの戻り先にする
+        if (tweak === t) tweak = tweakPending ? { layer: t.layer, baseline: captureP5Baseline(t.layer) } : null;
+      }
+    } finally {
+      tweakRunning = false;
+    }
+  }
 
   function showMarks() {
     const found = errors.get(shownKey);
@@ -201,11 +291,12 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
       chatButton,
       collapse,
     ),
-    h('div', { class: 'p5-body' }, editorHost, output),
+    h('div', { class: 'p5-body' }, editorHost, paramsBox, output),
   );
 
   function render() {
     syncEditor();
+    refreshParams();
     const layer = currentLayer();
     target.textContent = layer ? layer.name : '新しい p5 レイヤー';
     for (const el of [seed, dice, randomize, rasterize]) el.disabled = !layer;
