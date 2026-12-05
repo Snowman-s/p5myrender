@@ -4,6 +4,7 @@ import { addP5Layer, applyP5Result, randomSeedValue, type ApplyP5Options } from 
 import type { Doc } from '../state/document';
 import { context2d, makeCanvas, runKey, type Layer } from '../state/layer';
 import { prefs } from '../state/prefs';
+import { brushHost } from './brush-host';
 import { contains, leaves, treeBelow } from '../state/tree';
 import { store } from '../state/store';
 import type { LogLevel } from './protocol';
@@ -17,6 +18,9 @@ export interface RunnerEvents {
   /** code はエラーが起きたときのコード。編集後に古い印を出さないために渡す */
   error(layer: Layer, error: RunError, code: string): void;
   clearError(layer: Layer): void;
+  /** p5 ブラシのコードのエラー。code はそのときのコード */
+  brushError(error: RunError, code: string): void;
+  clearBrushError(): void;
   running(): void;
 }
 
@@ -53,7 +57,18 @@ export class P5Controller {
   private runs = new Map<string, RunHandle>();
   /** 最後に BELOW として渡した絵の指紋。自動の描き直しで、下の絵が変わったかを判定する */
   readonly belowSeen = new WeakMap<Layer, number>();
-  events: RunnerEvents = { clear() {}, log() {}, error() {}, clearError() {}, running() {} };
+  events: RunnerEvents = { clear() {}, log() {}, error() {}, clearError() {}, brushError() {}, clearBrushError() {}, running() {} };
+
+  constructor() {
+    brushHost.events = {
+      log: (level, text) => this.events.log(level, text),
+      error: (error, code) => {
+        const at = error.line ? ` (${error.line} 行目)` : '';
+        this.events.log('error', `p5 ブラシ: ${error.message}${at}`);
+        this.events.brushError(error, code);
+      },
+    };
+  }
 
   isRunning(layerId: string) {
     return this.runs.has(layerId);
@@ -70,8 +85,23 @@ export class P5Controller {
   }
 
   async runActive(): Promise<void> {
+    // p5 ブラシを選んでいる間、エディタはブラシのコードなので、ブラシを読み込み直す
+    if (store.tool === 'p5brush') {
+      await this.loadBrush();
+      return;
+    }
     const active = store.activeLayer;
     await this.run(active?.kind === 'p5' ? active : addP5Layer(store.draftCode));
+  }
+
+  /** p5 ブラシのコードを読み込み直し(setup を実行し)、エラーがあれば知らせる */
+  async loadBrush(): Promise<boolean> {
+    this.events.clear();
+    this.events.clearBrushError();
+    this.events.log('system', 'p5 ブラシを読み込み');
+    const r = await brushHost.load(prefs.p5BrushCode, store.doc.width, store.doc.height, prefs.p5TimeoutSec * 1000, true);
+    if (r.ok) this.events.log('system', '準備ができました。キャンバスに描いてください');
+    return r.ok;
   }
 
   /** すべての p5 レイヤーを下から順に再実行する。下のレイヤーの結果が、上のレイヤーの BELOW に反映される */

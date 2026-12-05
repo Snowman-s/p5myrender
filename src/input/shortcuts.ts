@@ -23,6 +23,7 @@ export function installShortcuts(commands: Commands) {
     'tool.pen': () => setTool('pen'),
     'tool.brush': () => setTool('brush'),
     'tool.eraser': () => setTool('eraser'),
+    'tool.p5brush': () => setTool('p5brush'),
     'tool.fill': () => setTool('fill'),
     'tool.lasso': () => setTool('lasso'),
     'tool.eyedropper': () => setTool('eyedropper'),

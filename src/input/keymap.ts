@@ -13,6 +13,7 @@ export const ACTIONS: ActionDef[] = [
   { id: 'tool.pen', label: 'ペン', default: 'KeyP' },
   { id: 'tool.brush', label: 'ブラシ', default: 'KeyB' },
   { id: 'tool.eraser', label: '消しゴム', default: 'KeyE' },
+  { id: 'tool.p5brush', label: 'p5 ブラシ', default: 'KeyU' },
   { id: 'tool.fill', label: '塗りつぶし', default: 'KeyG' },
   { id: 'tool.lasso', label: '投げなわ塗り', default: 'KeyJ' },
   { id: 'tool.eyedropper', label: 'スポイト', default: 'KeyI' },

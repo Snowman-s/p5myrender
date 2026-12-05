@@ -165,8 +165,9 @@ export class CanvasView {
   }
 
   private drawCursor(ctx: CanvasRenderingContext2D) {
-    if (!this.cursor || !isStrokeTool(store.tool)) return;
-    const radius = (store.settings[store.tool].size * store.view.zoom) / 2;
+    const size = store.tool === 'p5brush' ? store.p5Brush.size : isStrokeTool(store.tool) ? store.settings[store.tool].size : 0;
+    if (!this.cursor || !size) return;
+    const radius = (size * store.view.zoom) / 2;
     if (radius < 2) return;
     ctx.lineWidth = 1;
     for (const [offset, color] of [[0, 'rgba(0,0,0,0.7)'], [1, 'rgba(255,255,255,0.7)']] as const) {

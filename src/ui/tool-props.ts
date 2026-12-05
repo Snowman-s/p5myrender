@@ -14,6 +14,7 @@ const TOOLS: { id: ToolId; title: string }[] = [
   { id: 'pen', title: 'ペン (P)' },
   { id: 'brush', title: 'ブラシ (B)' },
   { id: 'eraser', title: '消しゴム (E)' },
+  { id: 'p5brush', title: 'p5 ブラシ (U)' },
   { id: 'fill', title: '塗りつぶし (G)' },
   { id: 'lasso', title: '投げなわ塗り (J)' },
   { id: 'eyedropper', title: 'スポイト (I / Alt)' },
@@ -38,8 +39,8 @@ export function setTool(tool: ToolId) {
 }
 
 export function stepBrushSize(direction: 1 | -1) {
-  if (!isStrokeTool(store.tool)) return;
-  const s = store.settings[store.tool];
+  const s = store.tool === 'p5brush' ? store.p5Brush : isStrokeTool(store.tool) ? store.settings[store.tool] : null;
+  if (!s) return;
   // 小さいサイズでは 1px 刻み、大きいサイズでは割合で変える
   const step = Math.max(1, Math.round(s.size * 0.1));
   s.size = Math.min(MAX_SIZE, Math.max(1, s.size + direction * step));
@@ -157,7 +158,7 @@ export function createToolProps(): HTMLElement {
     return h('label', { class: 'field' }, h('span', {}, label), select);
   }
 
-  function presets(s: PaintSettings) {
+  function presets(s: { size: number }) {
     const row = h('div', { class: 'size-presets', role: 'group', 'aria-label': 'サイズのプリセット' });
     const buttons = SIZE_PRESETS.map((size) => {
       // 大きいサイズも一覧に収まるように、直径は平方根で縮める
@@ -200,6 +201,16 @@ export function createToolProps(): HTMLElement {
       body.append(
         h('h2', {}, tool === 'selectRect' ? '矩形選択' : '投げなわ選択'),
         h('p', { class: 'hint' }, 'ドラッグで範囲を選びます。描画・塗りつぶし・消去(Del)は、選択範囲の中だけに効きます。クリックで解除、Ctrl+A で全選択、Ctrl+D で解除します。'),
+      );
+      return;
+    }
+    if (tool === 'p5brush') {
+      const s = store.p5Brush;
+      body.append(
+        h('h2', {}, 'p5 ブラシ'),
+        slider('サイズ', () => s.size, (v) => { s.size = v; }, { min: 1, max: MAX_SIZE, unit: ' px', key: 'size', to: toSlider, from: fromSlider }),
+        presets(s),
+        h('p', { class: 'hint' }, 'ペンの動きに合わせて、p5 パネルに書いたコード(brushMove など)が描きます。サイズと描画色はコードに p.size、p.color で渡します。ペンを離すとレイヤーに描き込みます。'),
       );
       return;
     }

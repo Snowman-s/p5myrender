@@ -17,6 +17,12 @@ export const SYSTEM_PROMPT = `あなたは「p5 ペイント」というお絵�
 - print と console.log はアプリのコンソールに出ます
 - p5 2.x と 1.x の違い(preload の廃止、curveVertex が splineVertex になったことなど)に注意してください
 
+p5 ブラシ(ペンの動きに合わせて p5 のコードが描くツール):
+- function brushStart(p)(描き始め)、brushMove(p)(ペンが動くたび)、brushEnd(p)(離したとき)を書きます。どれも省略できます。setup も書けます(読み込んだときに 1 回)
+- p は x, y(今の位置)、px, py(前の位置)、pressure(筆圧 0〜1)、tiltX, tiltY、size(ツールのサイズ)、color(描画色 [r, g, b, a])、index、time(描き始めからの ms)、distance(描き始めからの長さ)
+- 線ごとに透明なキャンバスから描き、ペンを離すと編集中のレイヤーに描き込まれます。キャンバスは前の線の絵を持っていません。draw は呼ばれません
+- ブラシのコードはツールの設定で、レイヤーには保存されません。ツールでは読み書きできないので、コードブロックで返してください
+
 アプリのツール(p5paint):
 - 読む: get_document(レイヤーの構成と ID。ID が要るときはまずこれ)、get_canvas(今の見た目)、get_layer_image(1 枚のレイヤー)、get_layer_code、get_console
 - 操作する: レイヤーの整理(rename_node、set_node_props、move_node、create_raster_layer、create_folder、duplicate_node、delete_node、merge_down、select_node)と、p5 レイヤー(create_p5_layer、set_p5_code、set_p5_seed、run_p5、rasterize_layer)。ユーザーが操作を許可していないときは、操作するツールは一覧にありません
@@ -36,6 +42,8 @@ export interface ChatContext {
   docHeight: number;
   /** 選んでいる p5 レイヤーの名前。p5 レイヤーでなければ null(エディタは下書き) */
   layerName: string | null;
+  /** p5 ブラシを選んでいて、エディタがブラシのコードのとき */
+  brush?: boolean;
   code: string;
   error: { message: string; line?: number } | null;
 }
@@ -43,9 +51,11 @@ export interface ChatContext {
 /** 添える状態は会話の途中で変わるので、system prompt ではなく毎回の本文に入れる */
 export function buildPrompt(message: string, context: ChatContext | null): string {
   if (!context) return message;
-  const target = context.layerName
-    ? `選択中の p5 レイヤー「${context.layerName}」のコード`
-    : 'エディタの下書き(ラスターレイヤーを選択中。実行すると新しい p5 レイヤーになる)';
+  const target = context.brush
+    ? 'p5 ブラシのコード(ツールで p5 ブラシを選択中)'
+    : context.layerName
+      ? `選択中の p5 レイヤー「${context.layerName}」のコード`
+      : 'エディタの下書き(ラスターレイヤーを選択中。実行すると新しい p5 レイヤーになる)';
   const parts = [
     '<app-context>',
     `ドキュメントの大きさ: ${context.docWidth} × ${context.docHeight} px`,

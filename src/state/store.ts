@@ -9,7 +9,7 @@ import type { Selection } from './selection';
 import { locate } from './tree';
 
 export type ToolId =
-  | 'pen' | 'brush' | 'eraser' | 'fill' | 'lasso' | 'eyedropper' | 'selectRect' | 'selectLasso' | 'move' | 'hand';
+  | 'pen' | 'brush' | 'eraser' | 'p5brush' | 'fill' | 'lasso' | 'eyedropper' | 'selectRect' | 'selectLasso' | 'move' | 'hand';
 
 /** サイズや筆圧の設定を持つ、線を描くツール */
 export type StrokeToolId = 'pen' | 'brush' | 'eraser';
@@ -53,6 +53,8 @@ class Store {
     },
     eraser: { size: 40, opacity: 1, hardness: 1, pressureSize: true, minSize: 0.5, stabilizer: 0 },
   };
+  /** p5 ブラシに渡すサイズ(使い方はブラシのコードが決める)。コードはアプリの設定(prefs)に持つ */
+  p5Brush = { size: 20 };
   fill: FillSettings = { tolerance: 16, reference: 'layer', grow: 1 };
   /** 投げなわ塗りで、塗る代わりに消す */
   lassoErase = false;

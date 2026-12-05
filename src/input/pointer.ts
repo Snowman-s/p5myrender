@@ -3,12 +3,16 @@ import { floodFill, fillPolygon, type Paint } from '../engine/fill-tool';
 import { MoveSession } from '../engine/move-session';
 import type { TransformSession } from '../engine/transform';
 import { PaintSession } from '../engine/paint-session';
+import { brushHost } from '../p5runner/brush-host';
+import { P5BrushStroke } from '../p5runner/brush-stroke';
+import type { BrushEvent } from '../p5runner/protocol';
 import { Stabilizer } from '../engine/stabilizer';
 import { rotateAt, screenToDoc, zoomAt, type Point } from '../engine/view';
 import type { StrokePoint } from '../engine/stroke';
 import { record, setSelection } from '../state/actions';
-import { rgbToHex } from '../state/color';
+import { hexToRgb, rgbToHex } from '../state/color';
 import { maskTarget, type Layer } from '../state/layer';
+import { prefs } from '../state/prefs';
 import { isShown } from '../state/tree';
 import { makeSelection, rectPoints } from '../state/selection';
 import { isStrokeTool, store, type StrokeToolId } from '../state/store';
@@ -18,6 +22,7 @@ import { keys } from './modifiers';
 
 type Drag =
   | { mode: 'stroke'; label: string }
+  | { mode: 'p5brush'; stroke: P5BrushStroke; t0: number }
   | { mode: 'line'; label: string; press: StrokePoint; pressScreen: Point; from: Point | null; end: Point; pressure: number }
   | { mode: 'pick' }
   | { mode: 'transform' }
@@ -41,6 +46,8 @@ export class PointerInput {
   private lastEndDoc = store.doc;
   /** 触れている指の画面上の位置 */
   private touches = new Map<number, Point>();
+  /** p5 ブラシの線を離した後、最後の絵が届いて確定するまで */
+  private brushFinishing = false;
   /** 2 本指のスクロール・拡大縮小・回転の、直前の中点・間隔・角度 */
   private gesture: { mid: Point; dist: number; angle: number } | null = null;
 
@@ -61,7 +68,7 @@ export class PointerInput {
 
   /** ドラッグ中は、取り消しなどの編集の操作を受け付けない */
   get busy() {
-    return this.drag !== null || this.transform !== null;
+    return this.drag !== null || this.transform !== null || this.brushFinishing;
   }
 
   /** 線を描いている間だけ使う */
@@ -123,7 +130,7 @@ export class PointerInput {
         return;
       }
     }
-    if (this.drag) return;
+    if (this.drag || this.brushFinishing) return;
     const isMiddle = e.button === 1;
     if (e.button !== 0 && !isMiddle && e.button !== TAIL_BUTTON) return;
     e.preventDefault();
@@ -160,6 +167,8 @@ export class PointerInput {
       return;
     } else if (store.tool === 'selectRect' || store.tool === 'selectLasso' || store.tool === 'lasso') {
       if (!this.beginShape(e)) return;
+    } else if (store.tool === 'p5brush' && !this.isTail(e)) {
+      if (!this.beginBrush(e)) return;
     } else if (!this.beginStroke(e)) {
       return;
     }
@@ -274,8 +283,54 @@ export class PointerInput {
     }
   }
 
+  private isTail(e: PointerEvent) {
+    return e.pointerType === 'pen' && ((e.buttons & TAIL_BUTTONS) !== 0 || e.button === TAIL_BUTTON);
+  }
+
+  private brushEvent(e: PointerEvent, kind: BrushEvent['kind'], t0: number): BrushEvent {
+    const p = this.strokePoint(e);
+    return { kind, x: p.x, y: p.y, pressure: p.pressure, tiltX: e.tiltX ?? 0, tiltY: e.tiltY ?? 0, t: e.timeStamp - t0 };
+  }
+
+  /** p5 ブラシ: 描き始めにコードを読み込み(変わっていなければ前のものを使う)、ペンの動きを送る */
+  private beginBrush(e: PointerEvent): boolean {
+    const layer = this.paintableLayer();
+    if (!layer) return false;
+    if (store.transparent && layer.lockAlpha) {
+      toast('透明ピクセルをロックしているレイヤーは消せません');
+      return false;
+    }
+    const { width, height } = store.doc;
+    const loaded = brushHost.load(prefs.p5BrushCode, width, height, prefs.p5TimeoutSec * 1000);
+    const stroke = new P5BrushStroke(layer, brushHost, loaded, store.transparent, store.selection, () => this.view.invalidate());
+    this.view.session = stroke;
+    const [r, g, b] = hexToRgb(store.color);
+    const t0 = e.timeStamp;
+    stroke.add([{ ...this.brushEvent(e, 'start', t0), size: store.p5Brush.size, color: [r, g, b, Math.round(store.alpha * 255)] }]);
+    this.drag = { mode: 'p5brush', stroke, t0 };
+    return true;
+  }
+
+  private async finishBrush(drag: Extract<Drag, { mode: 'p5brush' }>, e: PointerEvent) {
+    this.brushFinishing = true;
+    const doc = store.doc;
+    try {
+      const { entry, error } = await drag.stroke.finish(this.brushEvent(e, 'end', drag.t0));
+      if (error) toast(`p5 ブラシ: ${error.message}`, 6000);
+      // 待っている間に別のドキュメントを開いていたら、記録しない
+      if (entry && store.doc === doc) {
+        record(entry);
+        store.emit('pixels');
+        if (!store.transparent) store.useColor();
+      }
+    } finally {
+      if (this.view.session === drag.stroke) this.view.endSession();
+      this.brushFinishing = false;
+    }
+  }
+
   private beginStroke(e: PointerEvent): boolean {
-    const tail = e.pointerType === 'pen' && ((e.buttons & TAIL_BUTTONS) !== 0 || e.button === TAIL_BUTTON);
+    const tail = this.isTail(e);
     const tool: StrokeToolId = tail ? 'eraser' : isStrokeTool(store.tool) ? store.tool : 'pen';
     const layer = this.paintableLayer();
     if (!layer) return false;
@@ -361,6 +416,9 @@ export class PointerInput {
       this.view.invalidate();
     } else if (drag.mode === 'shape') {
       this.moveShape(drag, e);
+    } else if (drag.mode === 'p5brush') {
+      const events = e.getCoalescedEvents?.() ?? [];
+      drag.stroke.add((events.length ? events : [e]).map((ev) => this.brushEvent(ev, 'move', drag.t0)));
     } else {
       const events = e.getCoalescedEvents?.() ?? [];
       const points = (events.length ? events : [e]).map((ev) => this.stabilizer!.add(this.strokePoint(ev)));
@@ -377,6 +435,10 @@ export class PointerInput {
     this.drag = null;
     if (drag.mode === 'transform') {
       this.transform?.release();
+      return;
+    }
+    if (drag.mode === 'p5brush') {
+      void this.finishBrush(drag, e);
       return;
     }
     if (drag.mode === 'shape') this.finishShape(drag);

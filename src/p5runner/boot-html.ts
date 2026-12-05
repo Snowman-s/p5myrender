@@ -59,9 +59,10 @@ const BOOT_SCRIPT = `
 })();
 `;
 
-export function buildBootHtml(): string {
+/** wrapper を替えると、同じ起動の手順で p5 ブラシの iframe にもなる */
+export function buildBootHtml(wrapperSource = WRAPPER_SOURCE): string {
   // 文字列内の </script> で HTML が途切れないようにする
-  const wrapper = JSON.stringify(WRAPPER_SOURCE).replace(/</g, '\\u003c');
+  const wrapper = JSON.stringify(wrapperSource).replace(/</g, '\\u003c');
   const script = BOOT_SCRIPT.replace('__WRAPPER__', () => wrapper);
   return `<!doctype html><html><head><meta charset="utf-8">
 <style>html,body{margin:0;overflow:hidden;background:transparent}</style></head><body>

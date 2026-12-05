@@ -1,4 +1,4 @@
-/** 画面下部の p5 パネル: エディタ、実行、シード値、パラメーター、コンソール */
+/** 画面下部の p5 パネル: エディタ、実行、シード値、パラメーター、コンソール。p5 ブラシを選んでいる間は、ブラシのコードを編集する */
 import { indentWithTab } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
@@ -12,8 +12,14 @@ import focusLines from '../p5runner/samples/focus-lines.js?raw';
 import halftone from '../p5runner/samples/halftone.js?raw';
 import polkaDots from '../p5runner/samples/polka-dots.js?raw';
 import screenTone from '../p5runner/samples/screen-tone.js?raw';
+import brushBristles from '../p5runner/samples/brushes/bristles.js?raw';
+import brushKaleidoscope from '../p5runner/samples/brushes/kaleidoscope.js?raw';
+import brushRainbow from '../p5runner/samples/brushes/rainbow.js?raw';
+import brushRibbon from '../p5runner/samples/brushes/ribbon.js?raw';
+import brushScatter from '../p5runner/samples/brushes/scatter.js?raw';
 import { captureP5Baseline, randomSeedValue, type P5Baseline } from '../state/actions';
 import { isStale, type Layer } from '../state/layer';
+import { prefs, savePrefs } from '../state/prefs';
 import { store } from '../state/store';
 import { requestAutoRerun } from '../p5runner/auto-rerun';
 import { formatParam, paramShape, parseParams, type Param } from '../p5runner/params';
@@ -33,7 +39,17 @@ const SAMPLES: [string, string][] = [
   ['setup を書かない形式', dotsBare],
 ];
 
+const BRUSH_SAMPLES: [string, string][] = [
+  ['筆圧で太さが変わる線', brushRibbon],
+  ['ばらまき', brushScatter],
+  ['毛筆', brushBristles],
+  ['万華鏡(回転・鏡写し)', brushKaleidoscope],
+  ['虹色', brushRainbow],
+];
+
 const DRAFT = 'draft';
+const BRUSH = 'brush';
+const brushMode = () => store.tool === 'p5brush';
 
 /** 暗い配色のときだけ、暗い配色のエディタにする */
 const themeSlot = new Compartment();
@@ -44,7 +60,7 @@ export interface P5Dock {
   /** エディタの中身を置き換える。エディタの取り消し(Ctrl+Z)で戻せる */
   setCode(code: string): void;
   /** Claude に添える、エディタの内容と前回のエラー */
-  snapshot(): { layerName: string | null; code: string; error: { message: string; line?: number } | null };
+  snapshot(): { layerName: string | null; brush: boolean; code: string; error: { message: string; line?: number } | null };
   /** 直近の実行のコンソールの出力(Claude のツールに渡す) */
   consoleLines(): string[];
 }
@@ -60,7 +76,7 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
   let shownKey = DRAFT;
   let staleShown = false;
 
-  const currentLayer = (): Layer | null => (store.activeLayer?.p5 ? store.activeLayer : null);
+  const currentLayer = (): Layer | null => (!brushMode() && store.activeLayer?.p5 ? store.activeLayer : null);
 
   function createState(code: string): EditorState {
     return EditorState.create({
@@ -79,7 +95,11 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
           const text = u.state.doc.toString();
           refreshParams(text);
           const layer = currentLayer();
-          if (layer && layer.id === shownKey) {
+          if (shownKey === BRUSH) {
+            // 次の線で、変わったコードを読み込み直す
+            prefs.p5BrushCode = text;
+            savePrefs();
+          } else if (layer && layer.id === shownKey) {
             layer.p5!.code = text;
             autoRun.disabled = !usesBelow(text);
             store.dirty = true;
@@ -125,6 +145,7 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     }
     params.forEach((p, i) => paramViews[i].show(p));
     paramsBox.hidden = params.length === 0;
+    draftNote.textContent = brushMode() ? '次に描く線から反映します' : '実行して p5 レイヤーにすると、動かすたびに描き直します';
     draftNote.hidden = !!currentLayer();
   }
 
@@ -207,8 +228,8 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
 
   function syncEditor() {
     const layer = currentLayer();
-    const key = layer?.id ?? DRAFT;
-    const code = layer?.p5!.code ?? store.draftCode;
+    const key = brushMode() ? BRUSH : layer?.id ?? DRAFT;
+    const code = brushMode() ? prefs.p5BrushCode : layer?.p5!.code ?? store.draftCode;
     const switched = key !== shownKey;
     if (switched) {
       states.set(shownKey, editor.state);
@@ -270,15 +291,22 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     title: 'コードで BELOW を使うとき、下のレイヤーを描き変えたら自動で描き直します(取り消しの履歴には残りません)。一度実行して成功したコードが対象です',
   }, autoRun, '下が変わったら再実行');
   const rasterize = h('button', { type: 'button', onclick: () => commands.rasterize() }, 'ラスタライズ');
+  const samples = () => (brushMode() ? BRUSH_SAMPLES : SAMPLES);
   const sample = h('select', {
     'aria-label': 'サンプル',
     onchange: () => {
-      const found = SAMPLES[Number(sample.value)];
+      const found = samples()[Number(sample.value)];
       sample.value = '';
       // エディタの取り消し(Ctrl+Z)で元のコードに戻せるように、編集として反映する
       if (found) editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: found[1] } });
     },
-  }, h('option', { value: '' }, 'サンプル…'), ...SAMPLES.map(([name], i) => h('option', { value: i }, name)));
+  });
+  let samplesShown: [string, string][] | null = null;
+  function fillSamples() {
+    if (samplesShown === samples()) return;
+    samplesShown = samples();
+    sample.replaceChildren(h('option', { value: '' }, 'サンプル…'), ...samplesShown.map(([name], i) => h('option', { value: i }, name)));
+  }
   const target = h('span', { class: 'p5-target' });
   const chatButton = onChat && h('button', { type: 'button', title: 'Claude チャットを開く/閉じる', onclick: onChat }, 'Claude');
   const collapse = iconButton('chevron', 'p5 パネルの折りたたみ', () => root.classList.toggle('collapsed'));
@@ -313,11 +341,16 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     h('div', { class: 'p5-body' }, editorHost, paramsBox, output),
   );
 
+  let brushShown = brushMode();
   function render() {
+    brushShown = brushMode();
     syncEditor();
     refreshParams();
+    fillSamples();
     const layer = currentLayer();
-    target.textContent = layer ? layer.name : '新しい p5 レイヤー';
+    target.textContent = brushShown ? 'p5 ブラシ' : layer ? layer.name : '新しい p5 レイヤー';
+    runButton.title = brushShown ? 'ブラシを読み込み直す (Ctrl+Enter)' : '実行 (Ctrl+Enter)';
+    root.classList.toggle('brush', brushShown);
     for (const el of [seed, dice, randomize, rasterize]) el.disabled = !layer;
     if (document.activeElement !== seed) seed.value = layer ? String(layer.p5!.seed) : '';
     randomize.checked = layer?.p5!.randomizeSeed ?? false;
@@ -348,10 +381,20 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
       errors.delete(layer.id);
       if (layer.id === shownKey) showMarks();
     },
+    brushError: (error, code) => {
+      errors.set(BRUSH, { error, code });
+      if (shownKey === BRUSH) showMarks();
+    },
+    clearBrushError: () => {
+      errors.delete(BRUSH);
+      if (shownKey === BRUSH) showMarks();
+    },
     running: () => store.emit('doc'),
   };
 
   store.on('doc', render);
+  // ツールの通知は色を変えるたびにも届くので、p5 ブラシとの切り替えのときだけ作り直す
+  store.on('tool', () => { if (brushMode() !== brushShown) render(); });
   render();
 
   function setCode(code: string) {
@@ -364,7 +407,7 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     const found = errors.get(shownKey);
     // 書き換えた後のコードには、前のエラーの行番号が合わないので添えない
     const error = found && found.code === code ? { message: found.error.message, line: found.error.line } : null;
-    return { layerName: layer?.name ?? null, code, error };
+    return { layerName: layer?.name ?? null, brush: brushMode(), code, error };
   }
 
   return { el: root, setCode, snapshot, consoleLines: () => [...recent] };

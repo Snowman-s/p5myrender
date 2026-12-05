@@ -10,6 +10,7 @@ import { renderDocument } from './io/png';
 import { installAutoRerun } from './p5runner/auto-rerun';
 import { P5Controller } from './p5runner/controller';
 import * as actions from './state/actions';
+import { prefs } from './state/prefs';
 import { store } from './state/store';
 import { CanvasView } from './ui/canvas-view';
 import { createChatPanel, type ChatPanel } from './ui/chat-panel';
@@ -75,5 +76,5 @@ void (async () => {
 
 // E2E テストから状態と画素を確かめるための入り口(開発時のみ)
 if (import.meta.env.DEV) {
-  Object.assign(window, { __app: { store, commands, actions, renderDocument, project, autosave, restored: restored.promise, chatTransport, tools } });
+  Object.assign(window, { __app: { store, commands, actions, renderDocument, project, autosave, restored: restored.promise, chatTransport, tools, prefs } });
 }
