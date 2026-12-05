@@ -562,8 +562,9 @@ export function rasterizeLayer(layer: Layer) {
   changed();
 }
 
-type P5Meta = Pick<P5Info, 'seed' | 'renderedKey' | 'lastRun'>;
-const p5Meta = (m: P5Info): P5Meta => ({ seed: m.seed, renderedKey: m.renderedKey, lastRun: m.lastRun });
+/** 取り消しで戻す p5 の情報。コードも含める(スライダーで書き換えた値を、絵と一緒に戻すため) */
+type P5Meta = Pick<P5Info, 'code' | 'seed' | 'renderedKey' | 'lastRun'>;
+const p5Meta = (m: P5Info): P5Meta => ({ code: m.code, seed: m.seed, renderedKey: m.renderedKey, lastRun: m.lastRun });
 
 /** 記録しない実行を続けた後で、まとめて 1 回の取り消しで戻す先 */
 export interface P5Baseline {

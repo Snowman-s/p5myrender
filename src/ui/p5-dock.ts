@@ -167,7 +167,7 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
       input,
       show(q: Param) {
         value.textContent = q.kind === 'number' ? formatParam(q, q.value) : q.kind === 'color' ? q.value : '';
-        if (document.activeElement === input) return;
+        // 取り消しで値が戻ったときにも合わせる(動かしている最中は同じ値なので、ドラッグは切れない)
         if (q.kind === 'boolean') input.checked = q.value;
         else input.value = String(q.value);
       },
@@ -182,14 +182,15 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
   function setParam(index: number, value: number | string | boolean, final: boolean) {
     const p = parseParams(editor.state.doc.toString())[index];
     if (!p) return;
+    const layer = currentLayer();
+    // 取り消しの戻り先には、書き換える前のコードを入れる
+    if (layer && tweak?.layer !== layer) tweak = { layer, baseline: captureP5Baseline(layer) };
     const text = formatParam(p, value);
     if (text !== editor.state.doc.sliceString(p.from, p.to)) {
       editor.dispatch({ changes: { from: p.from, to: p.to, insert: text }, userEvent: 'input.param' });
     }
-    const layer = currentLayer();
     // 下書きを実行すると新しいレイヤーが増えていくので、コードだけを変える
     if (!layer) return;
-    if (tweak?.layer !== layer) tweak = { layer, baseline: captureP5Baseline(layer) };
     tweakPending = final || tweakPending === 'final' ? 'final' : 'preview';
     void pumpTweak();
   }

@@ -54,8 +54,20 @@ test('@param のスライダーでコードの値を書き換えて描き直し�
   expect(after.undo).toBe(before + 1);
   await expect(page.locator('.p5-params .value')).toHaveText('200');
 
+  // 絵と一緒にコードの値も戻り、未実行の印も付かない
   await page.evaluate(() => (window as any).__app.actions.undo());
   expect(await composed(page, 10, 10)).toEqual([0, 0, 0, 255]);
+  expect((await state(page)).code).toContain('const r = 0; // @param');
+  await expect(slider).toHaveValue('0');
+  expect(await page.evaluate(() => {
+    const p5 = (window as any).__app.store.activeLayer.p5;
+    return p5.renderedKey.endsWith(p5.code);
+  })).toBe(true);
+
+  await page.evaluate(() => (window as any).__app.actions.redo());
+  expect(await composed(page, 10, 10)).toEqual([200, 0, 0, 255]);
+  expect((await state(page)).code).toContain('const r = 200; // @param');
+  await expect(slider).toHaveValue('200');
 });
 
 test('動かしている間の途中経過は記録せず、離したときに 1 件だけ記録する', async ({ page }) => {
