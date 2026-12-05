@@ -7,6 +7,7 @@ import { PointerInput } from './input/pointer';
 import { installFileDrop } from './input/file-drop';
 import { installShortcuts } from './input/shortcuts';
 import { renderDocument } from './io/png';
+import { installAutoRerun } from './p5runner/auto-rerun';
 import { P5Controller } from './p5runner/controller';
 import * as actions from './state/actions';
 import { store } from './state/store';
@@ -44,6 +45,7 @@ document.getElementById('app')!.append(
   chat.el,
 );
 installShortcuts(commands);
+installAutoRerun(commands.p5);
 installFileDrop(commands);
 
 const restored = (() => {

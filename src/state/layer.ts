@@ -9,6 +9,8 @@ export interface P5Info {
   code: string;
   seed: number;
   randomizeSeed: boolean;
+  /** BELOW を使うとき、下の絵が変わったら自動で描き直す */
+  autoRun?: boolean;
   version: P5Version;
   /** 今の画像を作ったときのコードとシード。未実行の変更があるかの判定に使う */
   renderedKey: string | null;

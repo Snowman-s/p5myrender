@@ -6,6 +6,8 @@ const HAS_DRAW = /\bfunction\s+draw\s*\(/;
 const LEXICAL_ENTRY = /\b(let|const)\s+(setup|draw)\s*=/;
 const USES_BELOW = /\bBELOW\b/;
 
+export const usesBelow = (source: string) => USES_BELOW.test(source);
+
 export type Prepared =
   | { ok: true; code: string; lineOffset: number; needsBelow: boolean }
   | { ok: false; message: string; line: number };

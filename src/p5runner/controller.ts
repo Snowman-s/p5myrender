@@ -1,6 +1,7 @@
 /** レイヤーと p5 ランナーをつなぐ。実行の開始・中断と、結果の反映 */
 import { composite } from '../engine/compositor';
 import { addP5Layer, applyP5Result, randomSeedValue, type ApplyP5Options } from '../state/actions';
+import type { Doc } from '../state/document';
 import { context2d, makeCanvas, runKey, type Layer } from '../state/layer';
 import { prefs } from '../state/prefs';
 import { contains, leaves, treeBelow } from '../state/tree';
@@ -32,8 +33,26 @@ export interface RunOptions extends ApplyP5Options {
   keepSeed?: boolean;
 }
 
+/** 下の絵が変わったかの判定に使う、画素の指紋 */
+export function fingerprint(buf: ArrayBuffer): number {
+  const words = new Uint32Array(buf, 0, buf.byteLength >> 2);
+  let hash = 2166136261 ^ words.length;
+  for (let i = 0; i < words.length; i++) hash = Math.imul(hash ^ words[i], 16777619);
+  return hash >>> 0;
+}
+
+/** layer より下に見えている絵の合成(用紙は含めない) */
+export function belowPixels(doc: Doc, layer: Layer): ArrayBuffer {
+  const canvas = makeCanvas(doc.width, doc.height);
+  const ctx = context2d(canvas);
+  composite(ctx, treeBelow(doc.layers, layer), null);
+  return ctx.getImageData(0, 0, doc.width, doc.height).data.buffer;
+}
+
 export class P5Controller {
   private runs = new Map<string, RunHandle>();
+  /** 最後に BELOW として渡した絵の指紋。自動の描き直しで、下の絵が変わったかを判定する */
+  readonly belowSeen = new WeakMap<Layer, number>();
   events: RunnerEvents = { clear() {}, log() {}, error() {}, clearError() {}, running() {} };
 
   isRunning(layerId: string) {
@@ -91,10 +110,9 @@ export class P5Controller {
       docW: doc.width,
       docH: doc.height,
       getBelow: () => {
-        const canvas = makeCanvas(doc.width, doc.height);
-        const ctx = context2d(canvas);
-        composite(ctx, treeBelow(doc.layers, layer), null);
-        return ctx.getImageData(0, 0, doc.width, doc.height).data.buffer;
+        const buf = belowPixels(doc, layer);
+        this.belowSeen.set(layer, fingerprint(buf));
+        return buf;
       },
       onLog: (level, text) => {
         // 大量の出力で画面が固まらないように打ち切る

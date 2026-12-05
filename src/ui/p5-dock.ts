@@ -15,7 +15,9 @@ import screenTone from '../p5runner/samples/screen-tone.js?raw';
 import { captureP5Baseline, randomSeedValue, type P5Baseline } from '../state/actions';
 import { isStale, type Layer } from '../state/layer';
 import { store } from '../state/store';
+import { requestAutoRerun } from '../p5runner/auto-rerun';
 import { formatParam, paramShape, parseParams, type Param } from '../p5runner/params';
+import { usesBelow } from '../p5runner/prepare';
 import type { RunError } from '../p5runner/runner';
 import { P5_VERSION } from '../p5runner/runner';
 import type { Commands } from './commands';
@@ -79,6 +81,7 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
           const layer = currentLayer();
           if (layer && layer.id === shownKey) {
             layer.p5!.code = text;
+            autoRun.disabled = !usesBelow(text);
             store.dirty = true;
             // 打つたびにレイヤー一覧を作り直さないように、印が変わるときだけ知らせる
             if (isStale(layer) !== staleShown) {
@@ -251,6 +254,21 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
       if (layer) layer.p5!.randomizeSeed = randomize.checked;
     },
   });
+  const autoRun = h('input', {
+    type: 'checkbox',
+    onchange: () => {
+      const layer = currentLayer();
+      if (!layer) return;
+      layer.p5!.autoRun = autoRun.checked;
+      store.dirty = true;
+      // 前回の実行から下の絵が変わっていれば、今の絵に合わせる
+      if (autoRun.checked) requestAutoRerun();
+    },
+  });
+  const autoRunLabel = h('label', {
+    class: 'inline',
+    title: 'コードで BELOW を使うとき、下のレイヤーを描き変えたら自動で描き直します(取り消しの履歴には残りません)。一度実行して成功したコードが対象です',
+  }, autoRun, '下が変わったら再実行');
   const rasterize = h('button', { type: 'button', onclick: () => commands.rasterize() }, 'ラスタライズ');
   const sample = h('select', {
     'aria-label': 'サンプル',
@@ -285,6 +303,7 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
       runButton, runAllButton, stopButton, target,
       h('label', { class: 'inline' }, 'シード', seed), dice,
       h('label', { class: 'inline' }, randomize, '実行ごとにランダム'),
+      autoRunLabel,
       h('span', { class: 'version' }, `p5 ${P5_VERSION}`),
       sample, rasterize,
       h('span', { class: 'spacer' }),
@@ -302,6 +321,8 @@ export function createP5Dock(commands: Commands, onChat?: () => void): P5Dock {
     for (const el of [seed, dice, randomize, rasterize]) el.disabled = !layer;
     if (document.activeElement !== seed) seed.value = layer ? String(layer.p5!.seed) : '';
     randomize.checked = layer?.p5!.randomizeSeed ?? false;
+    autoRun.checked = layer?.p5!.autoRun ?? false;
+    autoRun.disabled = !layer || !usesBelow(layer.p5!.code);
     const running = !!layer && p5.isRunning(layer.id);
     stopButton.disabled = !running;
     root.classList.toggle('running', running);

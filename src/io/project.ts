@@ -36,7 +36,7 @@ interface ManifestLayer {
   image: string;
   /** レイヤーマスクの PNG(アルファだけを使う)。マスクが無ければ無い */
   mask?: string;
-  p5?: { code: string; seed: number; randomizeSeed: boolean; version: '2.4.0'; stale?: boolean };
+  p5?: { code: string; seed: number; randomizeSeed: boolean; autoRun?: boolean; version: '2.4.0'; stale?: boolean };
 }
 
 interface Manifest {
@@ -84,7 +84,7 @@ export async function serializeProject(doc: Doc): Promise<Uint8Array> {
     if (l.p5) {
       entry.p5 = {
         code: `sketches/${l.id}.js`, seed: l.p5.seed, randomizeSeed: l.p5.randomizeSeed,
-        version: l.p5.version,
+        autoRun: !!l.p5.autoRun, version: l.p5.version,
         // 画像が今のコードで作られたものかを残し、読み込み後の「未実行」表示を正しくする
         stale: l.p5.renderedKey !== runKey(l.p5),
       } as ManifestLayer['p5'];
@@ -200,6 +200,7 @@ export async function parseProject(bytes: Uint8Array): Promise<Doc> {
       p5 = {
         ...info,
         randomizeSeed: !!p5Meta.randomizeSeed,
+        autoRun: !!p5Meta.autoRun,
         version: '2.4.0' as const,
         renderedKey: p5Meta.stale ? null : runKey({ ...info, version: '2.4.0' }),
       };
